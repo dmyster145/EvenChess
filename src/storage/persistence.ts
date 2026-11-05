@@ -9,6 +9,7 @@
  */
 
 import type { DifficultyLevel, BoardAlignment, BoardSize, BoardPosition, PlayAs, PlayerColor } from '../state/contracts';
+import type { ThemeChoice } from '../app/theme';
 import { CUSTOM_SKILL_LEVEL_DEFAULT, clampCustomSkillLevel } from '../state/contracts';
 import { DEFAULT_TIME_CONTROL_INDEX, DIFFICULTY_OPTIONS, PLAY_AS_OPTIONS, TIME_CONTROL_COUNT } from '../state/constants';
 
@@ -33,6 +34,7 @@ const SIZE_KEY              = 'evenchess-board-size';
 const POSITION_KEY          = 'evenchess-board-position';
 const PLAY_AS_KEY           = 'evenchess-play-as';
 const TIME_CONTROL_KEY      = 'evenchess-time-control';
+const THEME_KEY             = 'evenchess-theme'; // also read by the inline script in index.html
 
 // --- Storage adapter ---
 
@@ -138,6 +140,16 @@ export async function savePlayAs(playAs: PlayAs): Promise<void> {
 export async function loadPlayAs(): Promise<PlayAs> {
   const value = await _get(PLAY_AS_KEY);
   return PLAY_AS_OPTIONS.includes(value as PlayAs) ? (value as PlayAs) : 'white';
+}
+
+export async function saveTheme(theme: ThemeChoice): Promise<void> {
+  await _set(THEME_KEY, theme);
+}
+
+/** The theme the player picked, or null to follow the system. */
+export async function loadTheme(): Promise<ThemeChoice | null> {
+  const value = await _get(THEME_KEY);
+  return value === 'light' || value === 'dark' ? value : null;
 }
 
 export async function saveTimeControlIndex(index: number): Promise<void> {

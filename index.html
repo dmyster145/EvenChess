@@ -4,6 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Chess - Smart Chess for Even Realities G2</title>
+    <script>
+      // Before first paint, so a saved theme never flashes the other one. Without a saved choice the
+      // stylesheet follows the system. src/app/theme.ts owns the toggle.
+      try {
+        var savedTheme = localStorage.getItem('evenchess-theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
+      } catch (e) { /* storage unavailable: follow the system */ }
+    </script>
     <style>
       :root {
         /* Text Colors (TC) */
@@ -30,7 +38,38 @@
         --text-secondary: var(--tc-2nd);
         --accent: var(--bc-accent);
         --accent-dark: #E5E082;
+        --accent-text: #232323;
         --border: var(--bc-4th);
+        --logo-filter: none;
+        color-scheme: light;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --tc-1st: #EEEEEE;
+          --tc-2nd: #9A9A9A;
+          --bc-1st: #2E2E2E;
+          --bc-2nd: #1C1C1C;
+          --bc-3rd: #232323;
+          --bc-4th: #3A3A3A;
+          --bc-accent: #FDF99E;
+          --logo-filter: invert(1);
+          --link: #FDF99E;
+          color-scheme: dark;
+        }
+      }
+
+      :root[data-theme="dark"] {
+        --tc-1st: #EEEEEE;
+        --tc-2nd: #9A9A9A;
+        --bc-1st: #2E2E2E;
+        --bc-2nd: #1C1C1C;
+        --bc-3rd: #232323;
+        --bc-4th: #3A3A3A;
+        --bc-accent: #FDF99E;
+        --logo-filter: invert(1);
+        --link: #FDF99E;
+        color-scheme: dark;
       }
 
       * {
@@ -62,11 +101,44 @@
         padding: 24px 12px;
       }
 
+      /* Light mode keeps the browser's own link colors; --link is set only in dark mode. */
+      .section a {
+        color: var(--link, revert);
+      }
+
       /* Header & Logo */
       .header {
+        position: relative;
         text-align: center;
         padding: 24px 0;
         margin-bottom: 24px;
+      }
+
+      .theme-toggle {
+        position: absolute;
+        top: 0;
+        right: 0;
+        width: 44px;
+        height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-primary);
+        background: var(--bg-card);
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background 0.2s;
+      }
+
+      .theme-toggle[aria-checked="true"] {
+        color: var(--accent-text);
+        background: var(--accent);
+      }
+
+      .theme-toggle:focus-visible {
+        outline: 2px solid var(--text-primary);
+        outline-offset: 2px;
       }
 
       .logo {
@@ -82,6 +154,7 @@
         width: 48px;
         height: 48px;
         image-rendering: pixelated;
+        filter: var(--logo-filter);
       }
 
       .logo-text {
@@ -136,7 +209,7 @@
       }
 
       .toc-list a {
-        color: var(--text-primary);
+        color: var(--accent-text);
         text-decoration: none;
         font-size: 13px;
         font-weight: 400;
@@ -189,7 +262,7 @@
       summary::before {
         content: '▸';
         font-size: 12px;
-        color: var(--text-primary);
+        color: var(--accent-text);
         background: var(--accent);
         width: 20px;
         height: 20px;
@@ -320,6 +393,7 @@
 
       /* Tips */
       .tip {
+        color: var(--accent-text);
         background: var(--accent);
         padding: 12px 16px;
         margin: 12px 0;
@@ -329,7 +403,7 @@
       }
 
       .tip strong {
-        color: var(--text-primary);
+        color: var(--accent-text);
         font-weight: 500;
       }
 
@@ -427,6 +501,11 @@
     <div class="container">
       <!-- Header with Logo -->
       <header class="header">
+        <button type="button" id="theme-toggle" class="theme-toggle" role="switch" aria-checked="false" aria-label="Dark mode">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+          </svg>
+        </button>
         <div class="logo">
           <img src="/chess-icon.png" alt="Chess" class="logo-icon" />
           <span class="logo-text">CHESS</span>
@@ -761,8 +840,8 @@
           <summary>Board snapshot (capture what's on the glasses)</summary>
           <div class="section-content">
             <p style="margin-top:8px;">
-              <button type="button" id="board-snapshot-btn" style="padding:8px 16px;border-radius:6px;background:var(--accent);border:none;font-weight:500;cursor:pointer;">Capture board</button>
-              <button type="button" id="board-snapshot-download" hidden style="padding:8px 16px;border-radius:6px;background:var(--bg-secondary);border:none;margin-left:8px;cursor:pointer;">View fullscreen</button>
+              <button type="button" id="board-snapshot-btn" style="padding:8px 16px;border-radius:6px;background:var(--accent);color:var(--accent-text);border:none;font-weight:500;cursor:pointer;">Capture board</button>
+              <button type="button" id="board-snapshot-download" hidden style="padding:8px 16px;border-radius:6px;background:var(--bg-secondary);color:var(--text-primary);border:none;margin-left:8px;cursor:pointer;">View fullscreen</button>
             </p>
             <p id="board-snapshot-status" style="margin-top:8px;font-weight:500;color:var(--tc-green);"></p>
             <img id="board-snapshot-output" alt="Current glasses frame" hidden style="margin-top:8px;max-width:100%;border:1px solid var(--border);border-radius:6px;background:#000;image-rendering:pixelated;" />
@@ -779,8 +858,8 @@
             <p>Logs are updated as you play. When the game feels slow, open this section and use <strong>Copy logs</strong> to paste elsewhere.</p>
             <pre id="debug-log-output" style="background:var(--bg-secondary);padding:12px;border-radius:6px;font-size:11px;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-all;"></pre>
             <p style="margin-top:8px;">
-              <button type="button" id="debug-copy-btn" style="padding:8px 16px;border-radius:6px;background:var(--accent);border:none;font-weight:500;cursor:pointer;">Copy logs</button>
-              <button type="button" id="debug-clear-btn" style="padding:8px 16px;border-radius:6px;background:var(--bg-secondary);border:none;margin-left:8px;cursor:pointer;">Clear</button>
+              <button type="button" id="debug-copy-btn" style="padding:8px 16px;border-radius:6px;background:var(--accent);color:var(--accent-text);border:none;font-weight:500;cursor:pointer;">Copy logs</button>
+              <button type="button" id="debug-clear-btn" style="padding:8px 16px;border-radius:6px;background:var(--bg-secondary);color:var(--text-primary);border:none;margin-left:8px;cursor:pointer;">Clear</button>
             </p>
           </div>
         </details>

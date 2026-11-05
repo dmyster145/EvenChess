@@ -1,11 +1,13 @@
 # Changelog
 
-## 2.1.1 — Unreleased
+## 2.1.2 — Unreleased
 
 ### Added
 
 - **Display Options → Position (Bottom/Top).** Choose whether your pieces are drawn at
   the bottom or the top of the board. Saved with the other display options.
+- **Dark mode for the phone page.** It follows your system theme until you use the new
+  toggle at the top of the page, and then keeps your choice.
 - **Bullet clock pauses during system overlays and in the background**, and resumes
   without charging the paused time. A clock that has not started yet stays stopped.
 

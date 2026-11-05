@@ -27,6 +27,7 @@ import { type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { TurnLoop } from './engine/turnloop';
 import { getEngineProfile } from './engine/profiles';
 import { initPersistence } from './storage/persistence';
+import type { ThemeController } from './app/theme';
 import { EvenHubBridge } from './evenhub/bridge';
 import { setBackgroundState, onBackgroundRestore } from './storage/background-state';
 import { attachDebugCopyApi, debugLog, markRunStart } from './debug/logger';
@@ -62,7 +63,7 @@ import { BACKGROUND_STATE_KEY, buildBackgroundSnapshot, restoreFromBackgroundSna
  * shows the same dialog WITHOUT the defect, so the bug is the SDK binding, not the dialog.
  */
 
-export async function initApp(): Promise<void> {
+export async function initApp(theme: ThemeController): Promise<void> {
   const chess = new ChessService();
 
   const bridge = new EvenHubBridge();
@@ -71,6 +72,8 @@ export async function initApp(): Promise<void> {
     (key) => bridge.storageGet(key),
     (key, value) => bridge.storageSet(key, value),
   );
+  // Storage now includes the SDK copy, for a phone whose localStorage was cleared.
+  void theme.restore();
   await runStorageProbe(bridge);
 
   const initialState = await loadInitialAppState(chess);

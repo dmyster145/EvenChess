@@ -20,6 +20,8 @@ import {
   loadBoardPosition,
   savePlayAs,
   loadPlayAs,
+  saveTheme,
+  loadTheme,
   saveTimeControlIndex,
   loadTimeControlIndex,
   saveCustomSkillLevel,
@@ -194,6 +196,21 @@ describe('persistence', () => {
     it('returns the default level for a non-numeric stored value', async () => {
       localStorageMock.setItem('evenchess-custom-skill-level', 'hard');
       expect(await loadCustomSkillLevel()).toBe(5);
+    });
+  });
+
+  describe('saveTheme / loadTheme', () => {
+    it('is null until a theme is chosen, then round-trips both themes', async () => {
+      expect(await loadTheme()).toBeNull();
+      await saveTheme('dark');
+      expect(await loadTheme()).toBe('dark');
+      await saveTheme('light');
+      expect(await loadTheme()).toBe('light');
+    });
+
+    it('treats an unknown stored value as no choice', async () => {
+      localStorage.setItem('evenchess-theme', 'sepia');
+      expect(await loadTheme()).toBeNull();
     });
   });
 
