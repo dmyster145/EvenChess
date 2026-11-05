@@ -1112,6 +1112,24 @@ describe('reducer', () => {
   });
 
   describe('drill exit', () => {
+    it.each(['correct', 'incorrect'] as const)('double-tap on a %s result leaves the drill instead of reopening the square', (feedback) => {
+      const state = createTestState({
+        phase: 'coordinateDrill',
+        academyState: {
+          drillType: 'coordinate',
+          targetSquare: 'e4',
+          score: { correct: 0, total: 1 },
+          cursorFile: 4,
+          cursorRank: 3,
+          navAxis: 'rank',
+          feedback,
+        },
+      });
+      const next = reduce(state, { type: 'DOUBLE_TAP' });
+      expect(next.phase).toBe('academySelect');
+      expect(next.academyState).toBeUndefined();
+    });
+
     it('double-tap on row selection returns to column selection', () => {
       const state = createTestState({
         phase: 'coordinateDrill',

@@ -86,6 +86,17 @@ describe('TurnLoop', () => {
     expect(store.getState().timers?.blackMs).toBe(60000);                   // Black (human) did not
   });
 
+  it('the engine\'s opening move earns the increment before the human has started the clock', async () => {
+    const timers = { whiteMs: 60000, blackMs: 60000, incrementMs: 2000 };
+    const { store, engine, loop } = setup({ mode: 'bullet', playerColor: 'b', timers, timerActive: false, lastTickTime: null });
+    const done = loop.requestEngineMove();
+    await settle();
+    engine.calls[0]!.answer('e2e4');
+    await done;
+    expect(store.getState().timers).toEqual({ ...timers, whiteMs: 62000 });
+    expect(store.getState().timerActive).toBe(false);
+  });
+
   it('a request made while a search is in flight stops it and runs afterwards (not dropped)', async () => {
     const { store, engine, loop } = setup({ playerColor: 'b' });
     const first = loop.requestEngineMove();

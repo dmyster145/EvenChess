@@ -64,6 +64,8 @@ export const TIME_CONTROLS = [
   { label: '5+5', initialMs: 300000, incrementMs: 5000 },
 ] as const;
 export const TIME_CONTROL_COUNT = TIME_CONTROLS.length;
+/** 3+0, until the player starts a game with another. */
+export const DEFAULT_TIME_CONTROL_INDEX = 2;
 
 /** Promotion piece keys (chess.js): q, r, b, n. Order: Queen first. */
 export const PROMOTION_PIECE_KEYS: readonly string[] = ['q', 'r', 'b', 'n'];
@@ -100,7 +102,9 @@ export const PLAY_AS_LABELS = PLAY_AS.labels;
 export const PLAY_AS_OPTION_COUNT = PLAY_AS_OPTIONS.length;
 
 /** Move pairs shown at once in View Log; scrolling moves this window through the game. */
-export const LOG_MAX_VISIBLE = 5;
+// A pair like "8. Pawn takes B4 | Pawn C6" wraps to two lines and the screen has six below the
+// header, so three pairs always fit; more would cut off the newest move.
+export const LOG_MAX_VISIBLE = 3;
 
 export const DISPLAY_WIDTH = 576;
 export const DISPLAY_HEIGHT = 288;

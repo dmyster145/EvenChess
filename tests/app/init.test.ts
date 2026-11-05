@@ -4,6 +4,7 @@ import {
   initPersistence,
   saveGame,
   loadGame,
+  saveTimeControlIndex,
   saveDifficulty,
   saveCustomSkillLevel,
   saveBoardMarkers,
@@ -41,6 +42,14 @@ describe('loadInitialAppState (saved game)', () => {
     const state = await loadInitialAppState(new ChessService());
     expect(state.history).toEqual(['e4']);
     expect(state.turn).toBe('b');
+    expect(state.lastMove).toBe('e4');
+  });
+
+  it('a fresh start has no last move and uses the saved time control', async () => {
+    await saveTimeControlIndex(4);
+    const state = await loadInitialAppState(new ChessService());
+    expect(state.lastMove).toBeNull();
+    expect(state.selectedTimeControlIndex).toBe(4);
   });
 
   it('starts a new game instead of resuming a stalemate', async () => {

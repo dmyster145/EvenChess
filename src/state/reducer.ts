@@ -25,6 +25,7 @@ import {
   DISPLAY_OPTIONS_INDEX,
   PLAY_AS_OPTIONS,
   PLAY_AS_OPTION_COUNT,
+  DEFAULT_TIME_CONTROL_INDEX,
   LOG_MAX_VISIBLE,
   MODE_OPTIONS,
   MODE_OPTION_COUNT,
@@ -69,7 +70,7 @@ function bulletClockStart(state: GameState): Partial<GameState> {
 /** Fresh bullet clocks for the selected time control (empty outside Bullet mode). */
 function bulletClockReset(state: GameState): Partial<GameState> {
   if (state.mode !== 'bullet') return {};
-  const tc = TIME_CONTROLS[state.selectedTimeControlIndex] ?? TIME_CONTROLS[2];
+  const tc = TIME_CONTROLS[state.selectedTimeControlIndex] ?? TIME_CONTROLS[DEFAULT_TIME_CONTROL_INDEX];
   return {
     timers: { whiteMs: tc.initialMs, blackMs: tc.initialMs, incrementMs: tc.incrementMs },
     timerActive: false,
@@ -849,7 +850,8 @@ function handleDoubleTap(state: GameState): GameState {
 
     case 'coordinateDrill': {
       const academy = state.academyState;
-      if (!academy || academy.drillType !== 'coordinate') {
+      // On a result screen the answer is in: leave, rather than reopen the square to answer again.
+      if (!academy || academy.drillType !== 'coordinate' || academy.feedback !== 'none') {
         return { ...state, phase: 'academySelect', academyState: undefined, menuSelectedIndex: 0 };
       }
       // On row selection: double-tap → back to column selection

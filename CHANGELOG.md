@@ -33,9 +33,18 @@
 - Returning from the background no longer resets the game or its move log.
 - In Bullet, the increment goes to the engine's own color, and the engine's think time
   is capped by its remaining clock. An engine move that ends the game stops the clock.
-- A finished or unreadable saved game starts a new game instead of a dead board.
+- A finished or unreadable saved game starts a new game instead of a dead board. This
+  includes a game lost on time, which used to come back live after a force-quit.
+- Reopening a saved game shows the "Last:" move again.
+- The last-used Bullet time control is remembered between sessions.
+- In Bullet, the engine's opening move earns its increment even though your clock hasn't
+  started yet.
+- Coordinates: a double-tap on a result leaves the drill instead of reopening the same
+  square for a second answer, and the row number shows while you choose the row.
+- Leaving an Academy drill redraws the game board instead of leaving the drill's board up.
 - You can no longer start selecting a move while the engine is thinking.
-- View Log scrolls through the whole game; PGN Study marks the move just played.
+- View Log scrolls through the whole game, three moves at a time so long move names no
+  longer cut off the newest move; PGN Study marks the move just played.
 - In Bullet, a flag fall while a voice move waited for its tap no longer locks the
   game-over screen; double-tap starts a new game.
 - In Bullet, time is charged to the side that was thinking at each turn change, not to

@@ -43,6 +43,8 @@ function phasesIn(...groups: PhaseGroup[]): ReadonlySet<UIPhase> {
 export const GAME_PHASES = phasesIn('game');
 /** Screens opened from the menu (including View Log), not the menu itself. */
 export const SUBMENU_PHASES = phasesIn('submenu');
+/** Academy drills, which draw their own boards. */
+export const DRILL_PHASES = phasesIn('drill');
 /** The menu and every screen opened from it. */
 export const MENU_PHASES = phasesIn('menu', 'submenu');
 /**

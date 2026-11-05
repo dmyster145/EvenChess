@@ -10,7 +10,7 @@
 
 import type { DifficultyLevel, BoardAlignment, BoardSize, BoardPosition, PlayAs, PlayerColor } from '../state/contracts';
 import { CUSTOM_SKILL_LEVEL_DEFAULT, clampCustomSkillLevel } from '../state/contracts';
-import { DIFFICULTY_OPTIONS, PLAY_AS_OPTIONS } from '../state/constants';
+import { DEFAULT_TIME_CONTROL_INDEX, DIFFICULTY_OPTIONS, PLAY_AS_OPTIONS, TIME_CONTROL_COUNT } from '../state/constants';
 
 export interface SavedGame {
   fen: string;
@@ -32,6 +32,7 @@ const ALIGNMENT_KEY         = 'evenchess-board-alignment';
 const SIZE_KEY              = 'evenchess-board-size';
 const POSITION_KEY          = 'evenchess-board-position';
 const PLAY_AS_KEY           = 'evenchess-play-as';
+const TIME_CONTROL_KEY      = 'evenchess-time-control';
 
 // --- Storage adapter ---
 
@@ -137,6 +138,15 @@ export async function savePlayAs(playAs: PlayAs): Promise<void> {
 export async function loadPlayAs(): Promise<PlayAs> {
   const value = await _get(PLAY_AS_KEY);
   return PLAY_AS_OPTIONS.includes(value as PlayAs) ? (value as PlayAs) : 'white';
+}
+
+export async function saveTimeControlIndex(index: number): Promise<void> {
+  await _set(TIME_CONTROL_KEY, String(index));
+}
+
+export async function loadTimeControlIndex(): Promise<number> {
+  const value = Number.parseInt((await _get(TIME_CONTROL_KEY)) ?? '', 10);
+  return value >= 0 && value < TIME_CONTROL_COUNT ? value : DEFAULT_TIME_CONTROL_INDEX;
 }
 
 export async function saveGame(

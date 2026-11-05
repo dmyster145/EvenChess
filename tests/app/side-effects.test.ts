@@ -21,6 +21,7 @@ const SAVE_FUNCTIONS = [
   'saveBoardAlignment',
   'saveBoardPosition',
   'savePlayAs',
+  'saveTimeControlIndex',
   'clearSave',
 ] as const;
 
@@ -251,6 +252,50 @@ describe('side-effects: settings persistence', () => {
     const { store } = setup({ phase: 'displayOptionsSelect', menuSelectedIndex: 2 });
     store.dispatch({ type: 'TAP' });
     expect(savesMade()).toEqual({ saveBoardMarkers: [[false]] });
+  });
+});
+
+describe('side-effects: finished games', () => {
+  it('a game ending clears the save and any queued autosave, once', () => {
+    const { sideEffects, count } = setup();
+    const playing = { ...baseGameState(), history: ['e4'] };
+    const over = { ...playing, gameOver: 'Black wins on time!' };
+    sideEffects.onStateChange(over, playing);
+    sideEffects.onStateChange({ ...over, phase: 'idle' }, over); // still over: nothing more to clear
+    expect(savesMade().clearSave).toEqual([[]]);
+    expect(count('autosave.clear')).toBe(1);
+  });
+
+  it('a move that also ends the game leaves no autosave pending', () => {
+    const { sideEffects, log } = setup();
+    const before = { ...baseGameState(), history: ['e4'] };
+    sideEffects.onStateChange({ ...before, history: ['e4', 'e5'], gameOver: 'White wins on time!' }, before);
+    expect(log.indexOf('autosave.clear')).toBeGreaterThan(log.indexOf('autosave.queue'));
+    expect(log).toContain('autosave.queue');
+  });
+});
+
+describe('side-effects: leaving a drill', () => {
+  it('redraws the game board in full only when leaving a drill', () => {
+    const { sideEffects, count } = setup();
+    const inDrill = { ...baseGameState(), phase: 'tacticsDrill' as const };
+    const list = { ...baseGameState(), phase: 'academySelect' as const };
+    sideEffects.onStateChange(inDrill, list);
+    sideEffects.onStateChange({ ...inDrill, phase: 'mateDrill' }, inDrill);
+    expect(count('flush.setForceFullRefresh')).toBe(0);
+    sideEffects.onStateChange(list, inDrill);
+    expect(count('flush.setForceFullRefresh')).toBe(1);
+  });
+});
+
+describe('side-effects: time control', () => {
+  it('saves the time control when it changes', () => {
+    const { sideEffects } = setup();
+    const before = baseGameState();
+    sideEffects.onStateChange(before, before);
+    expect(savesMade().saveTimeControlIndex).toBeUndefined();
+    sideEffects.onStateChange({ ...before, selectedTimeControlIndex: 4 }, before);
+    expect(savesMade().saveTimeControlIndex).toEqual([[4]]);
   });
 });
 

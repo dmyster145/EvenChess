@@ -20,6 +20,8 @@ import {
   loadBoardPosition,
   savePlayAs,
   loadPlayAs,
+  saveTimeControlIndex,
+  loadTimeControlIndex,
   saveCustomSkillLevel,
   loadCustomSkillLevel,
   initPersistence,
@@ -192,6 +194,21 @@ describe('persistence', () => {
     it('returns the default level for a non-numeric stored value', async () => {
       localStorageMock.setItem('evenchess-custom-skill-level', 'hard');
       expect(await loadCustomSkillLevel()).toBe(5);
+    });
+  });
+
+  describe('saveTimeControlIndex / loadTimeControlIndex', () => {
+    it('defaults to 3+0 and round-trips every valid index', async () => {
+      expect(await loadTimeControlIndex()).toBe(2);
+      for (const i of [0, 5]) {
+        await saveTimeControlIndex(i);
+        expect(await loadTimeControlIndex()).toBe(i);
+      }
+    });
+
+    it.each([-1, 6])('falls back to 3+0 for the out-of-range index %i', async (i) => {
+      await saveTimeControlIndex(i);
+      expect(await loadTimeControlIndex()).toBe(2);
     });
   });
 

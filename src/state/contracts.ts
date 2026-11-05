@@ -3,6 +3,7 @@
  */
 
 import type { ChessService } from '../chess/chessservice';
+import { DEFAULT_TIME_CONTROL_INDEX } from './constants';
 
 export type PieceId = string;
 
@@ -295,7 +296,7 @@ export function buildInitialState(chess: ChessService): GameState {
     phaseEnteredAt: Date.now(),
     timerActive: false,
     lastTickTime: null,
-    selectedTimeControlIndex: 2,
+    selectedTimeControlIndex: DEFAULT_TIME_CONTROL_INDEX,
     showBoardMarkers: true,
   };
 }

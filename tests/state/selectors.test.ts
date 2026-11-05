@@ -428,7 +428,7 @@ describe('selectors', () => {
     });
 
     it('shows castling in log', () => {
-      const state = createTestState({ phase: 'viewLog', history: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'O-O'] });
+      const state = createTestState({ phase: 'viewLog', history: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'O-O'], logScrollOffset: 1 });
       const text = getLogDisplayText(state);
       expect(text).toContain('Castle Short');
     });
@@ -452,22 +452,22 @@ describe('selectors', () => {
       expect(text).toContain('2.');
     });
 
-    // 12 plies = 6 move pairs, one more than the 5-pair window.
+    // 12 plies = 6 move pairs, more than the 3-pair window.
     const twelvePlies = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd4', 'exd4', 'cxd4', 'Bb4+'];
     const loggedMoveNumbers = (text: string) =>
       text.split('\n').map((l) => /^(\d+)\. /.exec(l)?.[1]).filter(Boolean).map(Number);
 
-    it('shows a 5-move window that follows logScrollOffset', () => {
+    it('shows a 3-move window that follows logScrollOffset', () => {
       const atStart = getLogDisplayText(createTestState({ phase: 'viewLog', history: twelvePlies, logScrollOffset: 0 }));
       const scrolled = getLogDisplayText(createTestState({ phase: 'viewLog', history: twelvePlies, logScrollOffset: 1 }));
-      expect(loggedMoveNumbers(atStart)).toEqual([1, 2, 3, 4, 5]);
-      expect(loggedMoveNumbers(scrolled)).toEqual([2, 3, 4, 5, 6]);
-      expect(scrolled).toContain('MOVE LOG 2-6/6');
+      expect(loggedMoveNumbers(atStart)).toEqual([1, 2, 3]);
+      expect(loggedMoveNumbers(scrolled)).toEqual([2, 3, 4]);
+      expect(scrolled).toContain('MOVE LOG 2-4/6');
     });
 
     it('clamps an out-of-range offset to the last window', () => {
       const text = getLogDisplayText(createTestState({ phase: 'viewLog', history: twelvePlies, logScrollOffset: 99 }));
-      expect(loggedMoveNumbers(text)).toEqual([2, 3, 4, 5, 6]);
+      expect(loggedMoveNumbers(text)).toEqual([4, 5, 6]);
     });
 
     it('omits the range header when every move fits', () => {
@@ -726,7 +726,7 @@ describe('selectors', () => {
 
     it('on the rank axis, the chosen column is fixed and the arrows move to the row', () => {
       const text = getCoordinateDrillDisplayText(coordinateDrill({ cursorFile: 4, cursorRank: 2, navAxis: 'rank' }));
-      expect(text).toBe([...drillHeader, 'Column: E', '   Row: ▲  ▼'].join('\n'));
+      expect(text).toBe([...drillHeader, 'Column: E', '   Row: ▲ 3 ▼'].join('\n'));
     });
 
     it('a correct answer shows CORRECT and the next-square prompt', () => {

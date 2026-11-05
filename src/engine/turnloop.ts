@@ -223,7 +223,9 @@ export class TurnLoop {
     });
 
     const stateAfterEngine = this.store.getState();
-    if (!endsGame && stateAfterEngine.mode === 'bullet' && stateAfterEngine.timerActive && stateAfterEngine.timers) {
+    // Every move earns the increment, even with the clock stopped: the engine's opening move
+    // lands before the human's first action starts the clock.
+    if (!endsGame && stateAfterEngine.mode === 'bullet' && stateAfterEngine.timers) {
       this.store.dispatch({ type: 'APPLY_INCREMENT', color: engineColor });
     }
 

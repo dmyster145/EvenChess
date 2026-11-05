@@ -25,6 +25,7 @@ import {
   loadBoardSize,
   loadBoardPosition,
   loadPlayAs,
+  loadTimeControlIndex,
   loadGame,
   clearSave,
 } from '../storage/persistence';
@@ -41,7 +42,7 @@ import { getCombinedDisplayText } from '../state/selectors';
 import { debugLog } from '../debug/logger';
 
 export async function loadInitialAppState(chess: ChessService): Promise<GameState> {
-  const [persistedDifficulty, persistedCustomSkillLevel, persistedBoardMarkers, persistedBoardAlignment, persistedBoardSize, persistedBoardPosition, persistedPlayAs, savedGame] = await Promise.all([
+  const [persistedDifficulty, persistedCustomSkillLevel, persistedBoardMarkers, persistedBoardAlignment, persistedBoardSize, persistedBoardPosition, persistedPlayAs, persistedTimeControlIndex, savedGame] = await Promise.all([
     loadDifficulty(),
     loadCustomSkillLevel(),
     loadBoardMarkers(),
@@ -49,6 +50,7 @@ export async function loadInitialAppState(chess: ChessService): Promise<GameStat
     loadBoardSize(),
     loadBoardPosition(),
     loadPlayAs(),
+    loadTimeControlIndex(),
     loadGame(),
   ]);
 
@@ -62,6 +64,7 @@ export async function loadInitialAppState(chess: ChessService): Promise<GameStat
     boardSize: persistedBoardSize,
     boardPosition: persistedBoardPosition,
     playAs: persistedPlayAs,
+    selectedTimeControlIndex: persistedTimeControlIndex,
     // Fresh start: resolve the human's color now ('random' rolls here). A resumed
     // saved game overrides this below with its own persisted playerColor.
     playerColor: resolvePlayerColor(persistedPlayAs),
@@ -80,6 +83,7 @@ export async function loadInitialAppState(chess: ChessService): Promise<GameStat
           ...initialState,
           fen: savedGame.fen,
           history: savedGame.history,
+          lastMove: savedGame.history[savedGame.history.length - 1] ?? null,
           turn: savedGame.turn,
           difficulty: savedGame.difficulty,
           // Older saves predate per-game custom-skill capture; fall back to the persisted setting.

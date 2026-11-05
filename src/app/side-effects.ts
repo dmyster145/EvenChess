@@ -22,8 +22,8 @@ import type { BrandingController } from './branding';
 import type { BulletTimerController } from './bullet-timer';
 import type { AutosaveController } from './autosave';
 import type { VoiceController } from '../voice/controller';
-import { saveGame, saveDifficulty, saveCustomSkillLevel, saveBoardMarkers, saveBoardSize, saveBoardAlignment, saveBoardPosition, savePlayAs, clearSave } from '../storage/persistence';
-import { resolvePlayerColor, GAME_PHASES, MENU_PHASES, SUBMENU_PHASES } from '../state/utils';
+import { saveGame, saveDifficulty, saveCustomSkillLevel, saveBoardMarkers, saveBoardSize, saveBoardAlignment, saveBoardPosition, savePlayAs, saveTimeControlIndex, clearSave } from '../storage/persistence';
+import { resolvePlayerColor, DRILL_PHASES, GAME_PHASES, MENU_PHASES, SUBMENU_PHASES } from '../state/utils';
 import { getEngineProfile } from '../engine/profiles';
 import { extendTapCooldown, TAP_COOLDOWN_MENU_MS, TAP_COOLDOWN_DESTSELECT_MS } from '../input/actions';
 import { composePageForState } from '../render/composer';
@@ -102,6 +102,14 @@ export function createSideEffects(deps: SideEffectsDeps): SideEffectsController 
       deps.autosave.queue(state);
     }
 
+    // A finished game can't be resumed. Without this, one lost on time would come back as a live
+    // game on the next launch, since its saved position isn't over. Runs after the queue above:
+    // an engine move that flags the engine ends the game in the same state change.
+    if (state.gameOver && !prevState.gameOver) {
+      deps.autosave.clear();
+      void clearSave();
+    }
+
     // Difficulty change → persist + reconfigure engine + persist current save.
     // Either the tier OR the custom level can change while staying on 'custom'; both need
     // to trigger an engine reconfigure since the latter alters skill/depth/movetime.
@@ -127,6 +135,10 @@ export function createSideEffects(deps: SideEffectsDeps): SideEffectsController 
 
     if (state.playAs !== prevState.playAs) {
       void savePlayAs(state.playAs);
+    }
+
+    if (state.selectedTimeControlIndex !== prevState.selectedTimeControlIndex) {
+      void saveTimeControlIndex(state.selectedTimeControlIndex);
     }
 
     if (state.showBoardMarkers !== prevState.showBoardMarkers) {
@@ -202,6 +214,12 @@ export function createSideEffects(deps: SideEffectsDeps): SideEffectsController 
     // a tap there returns to the menu, so a bounce would hide the log instantly.
     if (SUBMENU_PHASES.has(state.phase) && !SUBMENU_PHASES.has(prevState.phase)) {
       extendTapCooldown(TAP_COOLDOWN_MENU_MS);
+    }
+
+    // Drills draw straight to the image containers, so the renderer's change tracking still
+    // believes the game board is on screen. Redraw it in full on the way out.
+    if (DRILL_PHASES.has(prevState.phase) && !DRILL_PHASES.has(state.phase)) {
+      deps.flush.setForceFullRefresh();
     }
 
     // Bullet timer state machine.

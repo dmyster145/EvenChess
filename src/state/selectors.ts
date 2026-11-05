@@ -485,7 +485,7 @@ export function getCoordinateDrillDisplayText(state: GameState): string {
     } else {
       // Selecting row (rank) — up/down arrows match vertical scroll direction
       lines.push(`Column: ${file}`);
-      lines.push(`   Row: ${ARROW_UP}  ${ARROW_DOWN}`);
+      lines.push(`   Row: ${ARROW_UP} ${rank} ${ARROW_DOWN}`);
     }
   }
 
