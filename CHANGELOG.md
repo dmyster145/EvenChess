@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.4 — Unreleased
+
+### Fixed
+
+- The display no longer freezes when the glasses report that they are not worn, in the
+  case, or disconnected. An incomplete or outdated report used to stop all drawing
+  while taps and scrolls still worked.
+
 ## 2.1.3 — Unreleased
 
 ### Added

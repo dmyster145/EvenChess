@@ -29,15 +29,10 @@ import type { FlushController } from './flush';
 import type { BrandingController } from './branding';
 import type { BulletTimerController } from './bullet-timer';
 import type { AutosaveController } from './autosave';
-import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
+import { DeviceConnectType, OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { debugLog } from '../debug/logger';
 
 const SYS_EVENT_DEDUP_MS = 600;
-
-export interface DeviceStatusFlags {
-  isWearingGlasses: boolean;
-  isDeviceConnected: boolean;
-}
 
 export interface LifecycleDeps {
   bridge: EvenHubBridge;
@@ -46,8 +41,6 @@ export interface LifecycleDeps {
   branding: BrandingController;
   bulletTimer: BulletTimerController;
   autosave: AutosaveController;
-  /** Mutable read-write reference to the wearing/connected flags consumed by flush.ts. */
-  deviceFlags: DeviceStatusFlags;
 }
 
 export interface LifecycleController {
@@ -83,6 +76,13 @@ export function createLifecycle(deps: LifecycleDeps): LifecycleController {
   // True while a genuine background paused a running bullet clock, so the return resumes it
   // without charging the time away (same policy as the overlay path).
   let hiddenPausedBullet = false;
+
+  // Last reported worn/connected state. Used only to notice a change to worn or to connected,
+  // which forces a full redraw (see onDeviceStatusChanged).
+  let lastWearing = true;
+  let lastConnected = true;
+  // False until the first status that is not the SDK's startup default (see onDeviceStatusChanged).
+  let sawRealStatus = false;
 
   // Firmware emits duplicate sys events ~50–100ms apart for one physical transition. Dedupe
   // identical consecutive sys events within 600ms before any state-changing decision.
@@ -125,13 +125,6 @@ export function createLifecycle(deps: LifecycleDeps): LifecycleController {
     }
     isHidden = false;
     debugLog('lifecycle show', { reason }, 'LCY');
-    const wasWearing = deps.deviceFlags.isWearingGlasses;
-    const wasConnected = deps.deviceFlags.isDeviceConnected;
-    deps.deviceFlags.isWearingGlasses = true;
-    deps.deviceFlags.isDeviceConnected = true;
-    if (!wasWearing || !wasConnected) {
-      debugLog('lifecycle device-status reset', { reason, wasWearing, wasConnected }, 'LCY');
-    }
     if (hiddenPausedBullet) {
       hiddenPausedBullet = false;
       deps.store.dispatch({ type: 'BULLET_RESUME' });
@@ -294,45 +287,52 @@ export function createLifecycle(deps: LifecycleDeps): LifecycleController {
     }
   }
 
+  /**
+   * Device status may only TRIGGER a redraw, never stop one. It is not reliable enough to decide
+   * that nobody is looking: the SDK's DeviceStatus.fromJson reports a left-out isWearing as false
+   * (and a left-out connectType as 'none'), so one incomplete status looks like "not worn". When
+   * flush.ts skipped drawing on that, the display froze while input still worked.
+   *
+   * What is sent while disconnected may be lost but is still remembered as sent (flush.ts text
+   * cache, renderer diff), so the redraw waits for 'connected'; 'connecting' does not count.
+   */
   function onDeviceStatusChanged(status: DeviceStatusUpdate): void {
     const wearing = status.isWearing !== false && status.isInCase !== true;
-    const connected =
-      status.connectType !== 'disconnected' &&
-      status.connectType !== 'connectionFailed' &&
-      status.connectType !== 'none';
+    const connected = status.connectType === DeviceConnectType.Connected;
 
     // The SDK pushes one default/uninitialized DeviceStatus at startup with everything zeroed
     // (connectType none/disconnected, batteryLevel 0) even though the device is connected —
-    // getDeviceInfo() returns a real battery moments earlier. Writing the flags from that
-    // spurious event latches the flush wearing/connected gate closed for the entire session
-    // (no further status event arrives), freezing all rendering while input still flows. A
-    // genuinely connected device always reports a nonzero battery; treat disconnected + no
-    // battery as "no information" and ignore it. A real disconnect that also reports zero
-    // battery is harmless to ignore here — failed sends are handled by the bridge's timeout
-    // and persistent-failure path, never a hard freeze.
+    // getDeviceInfo() returns a real battery moments earlier. Treat not connected + no battery as
+    // "no information" until the first real status. This does not protect drawing; it only avoids
+    // a pointless full redraw when that first status arrives and would look like a reconnect.
+    // Later in the session the same values are taken as a disconnect, so the reconnect redraws.
     const battery = status.batteryLevel ?? 0;
-    if (!connected && battery <= 0) {
-      debugLog('device-status ignored (spurious default: disconnected + no battery)', {
+    if (!sawRealStatus && !connected && battery <= 0) {
+      debugLog('device-status ignored (startup default: not connected + no battery)', {
         isWearing: status.isWearing ?? null,
         connectType: status.connectType ?? null,
       }, 'DEV');
       return;
     }
+    sawRealStatus = true;
 
     debugLog('device-status', {
       wearing,
       connected,
+      // As the SDK reported them, so a copied log shows what `wearing`/`connected` came from.
+      isWearing: status.isWearing ?? null,
+      connectType: status.connectType ?? null,
       battery: status.batteryLevel ?? null,
       isCharging: status.isCharging ?? null,
       isInCase: status.isInCase ?? null,
     }, 'DEV');
 
-    const wearingChanged = wearing !== deps.deviceFlags.isWearingGlasses;
-    const connectedChanged = connected !== deps.deviceFlags.isDeviceConnected;
-    deps.deviceFlags.isWearingGlasses = wearing;
-    deps.deviceFlags.isDeviceConnected = connected;
+    const becameWorn = wearing && !lastWearing;
+    const becameConnected = connected && !lastConnected;
+    lastWearing = wearing;
+    lastConnected = connected;
 
-    if ((wearingChanged && wearing) || (connectedChanged && connected)) {
+    if (becameWorn || becameConnected) {
       deps.flush.setForceFullRefresh();
       deps.branding.forceNextRefresh();
       deps.flush.schedule();

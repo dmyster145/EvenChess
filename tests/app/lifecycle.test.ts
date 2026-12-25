@@ -2,12 +2,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createStore } from '../../src/state/store';
 import { buildInitialState } from '../../src/state/contracts';
 import { ChessService } from '../../src/chess/chessservice';
-import { createLifecycle, type DeviceStatusFlags } from '../../src/app/lifecycle';
+import { createLifecycle, type DeviceStatusUpdate } from '../../src/app/lifecycle';
 import type { FlushController } from '../../src/app/flush';
 import type { BrandingController } from '../../src/app/branding';
 import type { BulletTimerController } from '../../src/app/bullet-timer';
 import type { AutosaveController } from '../../src/app/autosave';
 import type { EvenHubBridge } from '../../src/evenhub/bridge';
+import { clearDebugLog, getDebugLogText } from '../../src/debug/logger';
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 
 const ABNORMAL_EXIT = (OsEventTypeList as unknown as { ABNORMAL_EXIT_EVENT?: number }).ABNORMAL_EXIT_EVENT ?? 6;
@@ -127,7 +128,6 @@ describe('createLifecycle', () => {
   let branding: ReturnType<typeof makeBranding>;
   let bulletTimer: ReturnType<typeof makeBulletTimer>;
   let autosave: ReturnType<typeof makeAutosave>;
-  let deviceFlags: DeviceStatusFlags;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -138,7 +138,6 @@ describe('createLifecycle', () => {
     branding = makeBranding();
     bulletTimer = makeBulletTimer();
     autosave = makeAutosave();
-    deviceFlags = { isWearingGlasses: true, isDeviceConnected: true };
   });
 
   afterEach(() => {
@@ -153,7 +152,6 @@ describe('createLifecycle', () => {
       branding,
       bulletTimer,
       autosave,
-      deviceFlags,
     });
   }
 
@@ -401,35 +399,80 @@ describe('createLifecycle', () => {
 
   // --- Device status ---
 
-  it('onDeviceStatusChanged: wearing-resume forces a refresh', () => {
+  const WORN: DeviceStatusUpdate = { isWearing: true, isInCase: false, connectType: 'connected', batteryLevel: 72 };
+
+  /** Forced full redraws so far, checking that text/board and the brand strip go together. */
+  function forcedRedraws(): number {
+    expect([flush.schedules, branding.forces, branding.schedules]).toEqual([flush.forces, flush.forces, flush.forces]);
+    return flush.forces;
+  }
+
+  it.each<[string, DeviceStatusUpdate]>([
+    ['not worn', { ...WORN, isWearing: false }],
+    ['in the case', { ...WORN, isInCase: true }],
+    ['disconnected', { ...WORN, connectType: 'disconnected' }],
+    ['connecting', { ...WORN, connectType: 'connecting' }],
+    ['connection failed', { ...WORN, connectType: 'connectionFailed' }],
+    ['connection type none', { ...WORN, connectType: 'none' }],
+  ])('device status: %s forces nothing; the change back forces one full redraw', (_name, away) => {
     const lifecycle = makeLifecycle();
-    deviceFlags.isWearingGlasses = false;
-    lifecycle.onDeviceStatusChanged({ isWearing: true });
-    expect(deviceFlags.isWearingGlasses).toBe(true);
-    expect(flush.forces).toBeGreaterThanOrEqual(1);
-    expect(flush.schedules).toBeGreaterThanOrEqual(1);
+    lifecycle.onDeviceStatusChanged(away);
+    expect(forcedRedraws()).toBe(0);
+    lifecycle.onDeviceStatusChanged(WORN);
+    expect(forcedRedraws()).toBe(1);
+    lifecycle.onDeviceStatusChanged(WORN); // no change, so no further redraw
+    expect(forcedRedraws()).toBe(1);
   });
 
-  it('onDeviceStatusChanged: in-case treated as not-wearing', () => {
+  it('device status: worn and connected from the start forces nothing', () => {
     const lifecycle = makeLifecycle();
-    lifecycle.onDeviceStatusChanged({ isInCase: true });
-    expect(deviceFlags.isWearingGlasses).toBe(false);
+    lifecycle.onDeviceStatusChanged(WORN);
+    expect(forcedRedraws()).toBe(0);
   });
 
-  it('onDeviceStatusChanged: spurious default (disconnected + battery 0) is ignored — gate stays open', () => {
-    // The SDK pushes one uninitialized DeviceStatus at startup (connectType none, battery 0)
-    // even though the device is connected. Trusting it latched both flags false for the whole
-    // session and froze all rendering. deviceFlags is seeded true/true in beforeEach.
+  it('device status: the startup default (disconnected + battery 0) is ignored, so the first real status forces nothing', () => {
     const lifecycle = makeLifecycle();
     lifecycle.onDeviceStatusChanged({ isWearing: false, isInCase: false, connectType: 'none', batteryLevel: 0 });
-    expect(deviceFlags.isWearingGlasses).toBe(true);
-    expect(deviceFlags.isDeviceConnected).toBe(true);
+    lifecycle.onDeviceStatusChanged(WORN);
+    expect(forcedRedraws()).toBe(0);
   });
 
-  it('onDeviceStatusChanged: genuine not-wearing with a real battery still gates', () => {
+  it('device status: a reconnect through connecting forces one full redraw, at connected', () => {
     const lifecycle = makeLifecycle();
-    lifecycle.onDeviceStatusChanged({ isWearing: false, isInCase: false, connectType: 'ble', batteryLevel: 72 });
-    expect(deviceFlags.isWearingGlasses).toBe(false);
-    expect(deviceFlags.isDeviceConnected).toBe(true);
+    lifecycle.onDeviceStatusChanged(WORN);
+    lifecycle.onDeviceStatusChanged({ ...WORN, connectType: 'disconnected' });
+    lifecycle.onDeviceStatusChanged({ ...WORN, connectType: 'connecting' });
+    expect(forcedRedraws()).toBe(0);
+    lifecycle.onDeviceStatusChanged(WORN);
+    expect(forcedRedraws()).toBe(1);
+  });
+
+  it('device status: after a real status, disconnected + battery 0 is a disconnect, so the reconnect forces one full redraw', () => {
+    const lifecycle = makeLifecycle();
+    lifecycle.onDeviceStatusChanged(WORN);
+    lifecycle.onDeviceStatusChanged({ ...WORN, connectType: 'disconnected', batteryLevel: 0 });
+    expect(forcedRedraws()).toBe(0);
+    lifecycle.onDeviceStatusChanged(WORN);
+    expect(forcedRedraws()).toBe(1);
+  });
+
+  it('returning to the foreground redraws; a link that was still down redraws again once connected', async () => {
+    const lifecycle = makeLifecycle();
+    lifecycle.onDeviceStatusChanged({ ...WORN, connectType: 'disconnected' });
+    lifecycle.onHubEvent(sys(OsEventTypeList.FOREGROUND_EXIT_EVENT));
+    await vi.advanceTimersByTimeAsync(700);
+    lifecycle.onHubEvent(sys(OsEventTypeList.FOREGROUND_ENTER_EVENT));
+    expect(flush.forces).toBe(1); // sent while the link is down, so it may be lost
+    lifecycle.onDeviceStatusChanged(WORN);
+    expect(flush.forces).toBe(2);
+    lifecycle.onDeviceStatusChanged(WORN);
+    expect(flush.forces).toBe(2);
+  });
+
+  it('device status: the debug log records isWearing and connectType as the SDK reported them', () => {
+    clearDebugLog();
+    const lifecycle = makeLifecycle();
+    lifecycle.onDeviceStatusChanged({ isWearing: true, isInCase: true, connectType: 'connecting', batteryLevel: 72 });
+    expect(getDebugLogText()).toContain('"wearing":false,"connected":false,"isWearing":true,"connectType":"connecting"');
   });
 });

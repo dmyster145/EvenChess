@@ -37,8 +37,6 @@ export interface FlushDeps {
   store: Store;
   chess: ChessService;
   getRenderer: () => BoardRenderer;
-  isWearingGlasses: () => boolean;
-  isDeviceConnected: () => boolean;
   imageContainersActive: () => boolean;
 }
 
@@ -106,16 +104,8 @@ export function createFlush(deps: FlushDeps): FlushController {
     forceNext = false;
 
     const state = deps.store.getState();
-    const wearing = deps.isWearingGlasses();
-    const connected = deps.isDeviceConnected();
 
-    // Wearing/connected gate: skip BLE work when the display is invisible. `force` always wins —
-    // recovery flushes (foreground-enter, wearing-resume, reinit) must run even if the gate is
-    // closed, so we don't get stuck on a stale `isWearingGlasses` flag.
-    if (!force && (!wearing || !connected)) {
-      return;
-    }
-
+    // No worn/connected check here, on purpose: see onDeviceStatusChanged in lifecycle.ts.
     const boardReady = deps.imageContainersActive();
     const text = getCombinedDisplayText(state, { boardReady });
     if (force || text !== getCachedText(boardReady)) {

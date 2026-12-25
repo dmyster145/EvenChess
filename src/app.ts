@@ -37,7 +37,7 @@ import { createFlush } from './app/flush';
 import { createBranding } from './app/branding';
 import { createBulletTimer } from './app/bullet-timer';
 import { createAutosave } from './app/autosave';
-import { createLifecycle, type DeviceStatusUpdate, type DeviceStatusFlags } from './app/lifecycle';
+import { createLifecycle, type DeviceStatusUpdate } from './app/lifecycle';
 import { createSideEffects } from './app/side-effects';
 import { createVoiceController } from './voice/controller';
 import { createReinit } from './app/bridge-reinit';
@@ -89,13 +89,6 @@ export async function initApp(theme: ThemeController): Promise<void> {
   // key its text-cache against the right container width.
   let imageContainersActive = false;
 
-  // Mutable device flags shared with lifecycle.ts (it owns the writers, flush.ts reads).
-  const deviceFlags: DeviceStatusFlags = {
-    isWearingGlasses: true,
-    isDeviceConnected: true,
-  };
-
-
   // Module wiring. Order matters only by reference: each createX returns plain objects with no
   // active timers / subscriptions until the relevant trigger (subscribe, an event, etc.).
   const autosave = createAutosave({ store, dispatch: (a) => store.dispatch(a) });
@@ -108,8 +101,6 @@ export async function initApp(theme: ThemeController): Promise<void> {
     store,
     chess,
     getRenderer: () => rendererRef.current,
-    isWearingGlasses: () => deviceFlags.isWearingGlasses,
-    isDeviceConnected: () => deviceFlags.isDeviceConnected,
     imageContainersActive: () => imageContainersActive,
   });
   const branding = createBranding({
@@ -124,7 +115,6 @@ export async function initApp(theme: ThemeController): Promise<void> {
     branding,
     bulletTimer,
     autosave,
-    deviceFlags,
   });
   // Push-to-talk voice move input. Model is bundled (offline); see public/vosk/.
   const voice = createVoiceController({ store, bridge, modelUrl: '/vosk/model.tar.gz' });

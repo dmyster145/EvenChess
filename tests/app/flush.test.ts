@@ -47,8 +47,6 @@ describe('createFlush', () => {
   let renderer: BoardRenderer;
   let bridge: EvenHubBridge & FakeBridge;
   let store: ReturnType<typeof createStore>;
-  let wearing: boolean;
-  let connected: boolean;
   let imagesActive: boolean;
 
   beforeEach(() => {
@@ -57,8 +55,6 @@ describe('createFlush', () => {
     renderer = new BoardRenderer({ largeGrid: false });
     bridge = makeFakeBridge();
     store = createStore(buildInitialState(chess));
-    wearing = true;
-    connected = true;
     imagesActive = false;
   });
 
@@ -72,8 +68,6 @@ describe('createFlush', () => {
       store,
       chess,
       getRenderer: () => renderer,
-      isWearingGlasses: () => wearing,
-      isDeviceConnected: () => connected,
       imageContainersActive: () => imagesActive,
     });
   }
@@ -95,30 +89,6 @@ describe('createFlush', () => {
     await flush.flushNow();
     expect(bridge.textCalls.length).toBe(1);
     expect(bridge.textCalls[0]?.id).toBe(CONTAINER_ID_TEXT);
-  });
-
-  it('wearing-gate skips when not wearing AND not forced', async () => {
-    wearing = false;
-    const flush = makeFlush();
-    await flush.flushNow();
-    expect(bridge.textCalls).toHaveLength(0);
-    expect(bridge.imageCalls).toHaveLength(0);
-  });
-
-  it('wearing-gate is bypassed when force=true', async () => {
-    wearing = false;
-    const flush = makeFlush();
-    await flush.flushNow({ force: true });
-    expect(bridge.textCalls.length).toBe(1);
-  });
-
-  it('disconnected gate skips when force=false but bypasses when force=true', async () => {
-    connected = false;
-    const flush = makeFlush();
-    await flush.flushNow();
-    expect(bridge.textCalls).toHaveLength(0);
-    await flush.flushNow({ force: true });
-    expect(bridge.textCalls).toHaveLength(1);
   });
 
   it('text-only path (boardReady=false) sends text but NOT images', async () => {
@@ -213,22 +183,23 @@ describe('createFlush', () => {
     expect(bridge.textCalls).toHaveLength(0);
   });
 
-  it('setForceFullRefresh() makes the next scheduled flush bypass the wearing gate', async () => {
-    wearing = false;
+  it('setForceFullRefresh() makes the next scheduled flush re-send unchanged text', async () => {
     const flush = makeFlush();
+    await flush.flushNow();
     flush.setForceFullRefresh();
     flush.schedule();
     await vi.advanceTimersByTimeAsync(20);
-    expect(bridge.textCalls).toHaveLength(1);
+    expect(bridge.textCalls).toHaveLength(2);
+    expect(bridge.textCalls[1]?.content).toBe(bridge.textCalls[0]?.content);
   });
 
   it('setForceFullRefresh() applies to one flush only', async () => {
-    wearing = false;
     const flush = makeFlush();
+    await flush.flushNow();
     flush.setForceFullRefresh();
     await flush.flushNow();
-    store.dispatch({ type: 'DOUBLE_TAP' }); // change the text so dedup cannot hide a second send
+    expect(bridge.textCalls).toHaveLength(2); // forced: the same text went out again
     await flush.flushNow();
-    expect(bridge.textCalls).toHaveLength(1);
+    expect(bridge.textCalls).toHaveLength(2); // back to skipping unchanged text
   });
 });
