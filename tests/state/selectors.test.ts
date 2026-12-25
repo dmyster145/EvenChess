@@ -577,11 +577,14 @@ describe('selectors', () => {
       expect(getDisplayOptionsDisplayText(state)).toContain('Position: Top');
     });
 
-    it('hides the Board Markers row when the board is large', () => {
-      const state = createTestState({ phase: 'displayOptionsSelect', boardSize: 'large' });
-      const text = getDisplayOptionsDisplayText(state);
-      expect(text).toContain('Size: Large');
-      expect(text).not.toContain('Board Markers');
+    it('lists the Board Markers row for the large board too', () => {
+      const state = createTestState({ phase: 'displayOptionsSelect', menuSelectedIndex: 2, boardSize: 'large' });
+      expect(getDisplayOptionsDisplayText(state).split('\n').slice(3)).toEqual([
+        '  Alignment: Right',
+        '  Size: Large',
+        '> Board Markers: On',
+        '  Position: Bottom',
+      ]);
     });
   });
 

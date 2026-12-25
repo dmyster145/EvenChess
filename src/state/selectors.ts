@@ -345,8 +345,6 @@ export function getDisplayOptionsDisplayText(state: GameState): string {
 
   DISPLAY_OPTIONS_LABELS.forEach((label, i) => {
     const option = DISPLAY_OPTIONS_OPTIONS[i] ?? '';
-    // Board Markers row is disabled in large-board mode — hide to match scroll skip.
-    if (option === 'markers' && state.boardSize === 'large') return;
     const prefix = i === state.menuSelectedIndex ? '> ' : '  ';
     // Each row is a binary toggle: tap flips it. Show the current value inline.
     lines.push(`${prefix}${label}: ${displayOptionValue(state, option)}`);

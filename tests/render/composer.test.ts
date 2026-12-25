@@ -8,15 +8,13 @@ import {
   composeStartupPage,
   composeTextOnlyStartupPage,
   composePageForState,
-  getBoardLayout,
   CONTAINER_ID_TEXT,
   CONTAINER_ID_IMAGE_TOP,
   CONTAINER_ID_IMAGE_BOTTOM,
   CONTAINER_ID_BRAND,
   BRAND_HEIGHT,
-  TEXT_Y,
 } from '../../src/render/composer';
-import { buildInitialState } from '../../src/state/contracts';
+import { buildInitialState, type GameState } from '../../src/state/contracts';
 import { ChessService } from '../../src/chess/chessservice';
 
 describe('render/composer — page containers', () => {
@@ -39,44 +37,58 @@ describe('render/composer — page containers', () => {
   }
 });
 
-describe('render/composer — getBoardLayout', () => {
-  // Display is 576x288; the board is two stacked 200x100 images, vertically centred (y=44).
-  const cases = [
-    { alignment: 'right', phase: 'idle', boardX: 376, textWidth: 368 },
-    { alignment: 'right', phase: 'viewLog', boardX: 376, textWidth: 368 },
-    // Centred would be x=188, but the HUD needs 220px of text, so the board is clamped to x=228.
-    { alignment: 'center', phase: 'idle', boardX: 228, textWidth: 220 },
-    // The move log needs the full text width, so the board moves to the right edge.
-    { alignment: 'center', phase: 'viewLog', boardX: 376, textWidth: 368 },
-  ] as const;
-
-  for (const { alignment, phase, boardX, textWidth } of cases) {
-    it(`${alignment} alignment in ${phase}: board at x=${boardX}, text ${textWidth}px wide`, () => {
-      const state = { ...buildInitialState(new ChessService()), boardAlignment: alignment, phase };
-      expect(getBoardLayout(state)).toEqual({ imageWidth: 200, imageHeight: 100, boardX, boardTopY: 44, textWidth });
-    });
-  }
-});
+type Box = { x: number; y: number; width: number; height: number };
+const box = (c: ImageContainerProperty | TextContainerProperty): Box =>
+  ({ x: c.xPosition!, y: c.yPosition!, width: c.width!, height: c.height! });
+const hudText = (page: { textObject?: TextContainerProperty[] }) =>
+  page.textObject!.find((c) => c.containerID === CONTAINER_ID_TEXT)!;
 
 describe('render/composer — container placement', () => {
-  const imageById = (page: { imageObject?: ImageContainerProperty[] }, id: number) =>
-    page.imageObject!.find((c) => c.containerID === id)!;
-  const hudText = (page: { textObject?: TextContainerProperty[] }) =>
-    page.textObject!.find((c) => c.containerID === CONTAINER_ID_TEXT)!;
-  const box = (c: ImageContainerProperty | TextContainerProperty) =>
-    ({ x: c.xPosition, y: c.yPosition, width: c.width, height: c.height });
+  /** Every visible container by ID. The input container covers the whole screen on purpose. */
+  function boxes(overrides: Partial<GameState>): Record<number, Box> {
+    const page = composePageForState({ ...buildInitialState(new ChessService()), ...overrides });
+    expect(validateEvenHubPageContainer(page).valid).toBe(true);
+    return Object.fromEntries([hudText(page), ...page.imageObject!].map((c) => [c.containerID!, box(c)]));
+  }
 
-  it('stacks the two board images at the layout position, with the brand strip directly above the top image', () => {
-    const state = { ...buildInitialState(new ChessService()), boardAlignment: 'center' as const };
-    const page = composePageForState(state);
-    expect(box(imageById(page, CONTAINER_ID_IMAGE_TOP))).toEqual({ x: 228, y: 44, width: 200, height: 100 });
-    expect(box(imageById(page, CONTAINER_ID_IMAGE_BOTTOM))).toEqual({ x: 228, y: 144, width: 200, height: 100 });
-    expect(box(imageById(page, CONTAINER_ID_BRAND))).toEqual({ x: 228, y: 44 - BRAND_HEIGHT, width: 200, height: BRAND_HEIGHT });
-  });
+  const atRight = {
+    [CONTAINER_ID_TEXT]: { x: 0, y: 8, width: 344, height: 280 },
+    [CONTAINER_ID_IMAGE_TOP]: { x: 352, y: 44, width: 224, height: 112 },
+    [CONTAINER_ID_IMAGE_BOTTOM]: { x: 352, y: 156, width: 224, height: 112 },
+    [CONTAINER_ID_BRAND]: { x: 364, y: 4, width: 200, height: 40 },
+  };
+  // Centred would be x=176, but the HUD needs 220px of text, so the board starts at x=228.
+  const atCenter = {
+    [CONTAINER_ID_TEXT]: { x: 0, y: 8, width: 220, height: 280 },
+    [CONTAINER_ID_IMAGE_TOP]: { x: 228, y: 44, width: 224, height: 112 },
+    [CONTAINER_ID_IMAGE_BOTTOM]: { x: 228, y: 156, width: 224, height: 112 },
+    [CONTAINER_ID_BRAND]: { x: 240, y: 4, width: 200, height: 40 },
+  };
 
-  it('sizes the HUD text to the space left of the board', () => {
-    const page = composePageForState(buildInitialState(new ChessService()));
-    expect(box(hudText(page))).toEqual({ x: 0, y: TEXT_Y, width: 368, height: 288 - TEXT_Y });
+  const boards = [['small', true], ['small', false], ['large', true], ['large', false]] as const;
+  for (const [boardSize, showBoardMarkers] of boards) {
+    it.each([
+      ['right', 'idle', atRight],
+      ['right', 'viewLog', atRight],
+      ['center', 'idle', atCenter],
+      // The move log needs the full text width, so the board moves to the right edge.
+      ['center', 'viewLog', atRight],
+    ] as const)(`${boardSize} board, markers ${showBoardMarkers}, %s alignment in %s`, (boardAlignment, phase, expected) => {
+      expect(boxes({ boardSize, showBoardMarkers, boardAlignment, phase })).toEqual(expected);
+    });
+  }
+
+  it.each(['right', 'center'] as const)('%s alignment: everything is on screen, within the SDK\'s image limits, and nothing overlaps', (boardAlignment) => {
+    const { [CONTAINER_ID_TEXT]: text, ...images } = boxes({ boardAlignment });
+    expect(Object.keys(images)).toHaveLength(3);
+    for (const { width, height } of Object.values(images)) {
+      expect(width >= 20 && width <= 288 && height >= 20 && height <= 144, `${width}x${height}`).toBe(true);
+    }
+    const all = [text!, ...Object.values(images)];
+    const offScreen = all.filter((a) => a.x < 0 || a.y < 0 || a.x + a.width > 576 || a.y + a.height > 288);
+    const overlapping = all.flatMap((a, i) => all.slice(i + 1).filter((b) =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
+    expect({ offScreen, overlapping }).toEqual({ offScreen: [], overlapping: [] });
   });
 
   it('gives every image a higher container ID than every text container, so images draw in front', () => {

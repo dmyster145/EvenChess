@@ -22,7 +22,6 @@ import {
   DIFFICULTY_OPTION_COUNT,
   DISPLAY_OPTIONS_OPTIONS,
   DISPLAY_OPTIONS_OPTION_COUNT,
-  DISPLAY_OPTIONS_INDEX,
   PLAY_AS_OPTIONS,
   PLAY_AS_OPTION_COUNT,
   DEFAULT_TIME_CONTROL_INDEX,
@@ -420,16 +419,10 @@ function handleScroll(state: GameState, direction: 'up' | 'down'): GameState {
 
     case 'displayOptionsSelect': {
       const idx = state.menuSelectedIndex;
-      let next =
+      const next =
         d === 'down'
           ? (idx + 1) % DISPLAY_OPTIONS_OPTION_COUNT
           : (idx - 1 + DISPLAY_OPTIONS_OPTION_COUNT) % DISPLAY_OPTIONS_OPTION_COUNT;
-      // Markers are disabled in large-board mode — skip that row when navigating.
-      if (state.boardSize === 'large' && next === DISPLAY_OPTIONS_INDEX.markers) {
-        next = d === 'down'
-          ? (next + 1) % DISPLAY_OPTIONS_OPTION_COUNT
-          : (next - 1 + DISPLAY_OPTIONS_OPTION_COUNT) % DISPLAY_OPTIONS_OPTION_COUNT;
-      }
       return { ...state, menuSelectedIndex: next };
     }
 

@@ -33,7 +33,7 @@ describe('drawing after a device status', () => {
   async function start() {
     const chess = new ChessService();
     const store = createStore(buildInitialState(chess));
-    const renderer = new BoardRenderer({ largeGrid: false });
+    const renderer = new BoardRenderer('small');
     const texts: string[] = [];
     const bridge = {
       updateText: (_id: number, _name: string, content: string) => { texts.push(content); },

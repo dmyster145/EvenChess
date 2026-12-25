@@ -104,6 +104,7 @@ export function createFlush(deps: FlushDeps): FlushController {
     forceNext = false;
 
     const state = deps.store.getState();
+    const renderer = deps.getRenderer();
 
     // No worn/connected check here, on purpose: see onDeviceStatusChanged in lifecycle.ts.
     const boardReady = deps.imageContainersActive();
@@ -120,7 +121,10 @@ export function createFlush(deps: FlushDeps): FlushController {
     // is queued and crucial when one is.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-    const images = await renderImagesForState(state, deps.chess, deps.getRenderer(), force);
+    const images = await renderImagesForState(state, deps.chess, renderer, force);
+    // The board got another grid (size or markers changed) since this flush began. Sending these now
+    // could replace the new board, which the change has already asked for in full.
+    if (renderer !== deps.getRenderer()) return;
     for (const img of images) {
       if (img.containerID === undefined || img.containerID === null) continue;
       deps.bridge.updateImage(img.containerID, img.containerName ?? '', img);

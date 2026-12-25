@@ -52,7 +52,7 @@ describe('createFlush', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     chess = new ChessService();
-    renderer = new BoardRenderer({ largeGrid: false });
+    renderer = new BoardRenderer('small');
     bridge = makeFakeBridge();
     store = createStore(buildInitialState(chess));
     imagesActive = false;
@@ -173,6 +173,32 @@ describe('createFlush', () => {
     await flushPromise;
     expect(fullSpy).toHaveBeenCalledTimes(1);
     expect(pngSpy).not.toHaveBeenCalled();
+  });
+
+  it('a render that finishes after the renderer was swapped (the board got another grid) sends no images', async () => {
+    imagesActive = true;
+    const flush = makeFlush();
+    let finishRender = (): void => {};
+    vi.spyOn(renderer, 'renderPngAsync').mockImplementation(async (state, c) => {
+      await new Promise<void>((resolve) => { finishRender = resolve; });
+      return renderer.render(state, c, true);
+    });
+    const done = flush.flushNow();
+    await vi.advanceTimersByTimeAsync(1);
+    renderer = new BoardRenderer('largePlain');
+    finishRender();
+    await done;
+    expect(bridge.imageCalls).toEqual([]);
+  });
+
+  it('neither does a flush whose renderer was swapped before it started drawing', async () => {
+    imagesActive = true;
+    const flush = makeFlush();
+    const done = flush.flushNow({ force: true }); // waits one timer tick before it draws
+    renderer = new BoardRenderer('largePlain');
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(bridge.imageCalls).toEqual([]);
   });
 
   it('cancel() prevents a pending debounced flush from firing', async () => {

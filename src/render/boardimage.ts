@@ -1,5 +1,5 @@
 /**
- * Board renderer — renders chess board as two stacked 200x100 images.
+ * Board renderer — renders the chess board as two stacked 224x112 images, whatever its grid.
  * Base board cached (rebuilt on FEN change); highlight-based dirty tracking.
  */
 
@@ -28,9 +28,18 @@ import { encodePixelsToPng } from './png-encode';
 const BUF_W = IMAGE_WIDTH;
 const BUF_H = IMAGE_HEIGHT * 2;
 const HALF_PIXELS = BUF_W * IMAGE_HEIGHT;
+/** The two images meet here, between display rows 3 and 4 of every grid. */
 const SPLIT_Y = IMAGE_HEIGHT;
 
-// Grid layout — all dimension-dependent constants in one place so two layouts can coexist.
+/** The three boards: the large one fills the space of its labels with bigger squares without them. */
+export type BoardGrid = 'small' | 'largeMarked' | 'largePlain';
+
+export function boardGridFor(state: Pick<GameState, 'boardSize' | 'showBoardMarkers'>): BoardGrid {
+  if (state.boardSize === 'small') return 'small';
+  return state.showBoardMarkers ? 'largeMarked' : 'largePlain';
+}
+
+// Grid layout — all dimension-dependent constants in one place so the layouts can coexist.
 interface GridLayout {
   cell: number;
   gridX: number;
@@ -39,24 +48,37 @@ interface GridLayout {
   borderR: number;
   borderT: number;
   borderB: number;
-  labelY: number;
+  /**
+   * Where a piece's 19px box starts in its square. The silhouettes fill at most columns 1–15 and
+   * rows 0–17 of the box, so centering them takes more than centering the box.
+   */
+  pieceX: number;
+  pieceY: number;
+  /** Left edge of the rank numbers and top edge of the file letters; null without room for them. */
+  labels: { x: number; y: number } | null;
 }
 
-function makeLayout(cell: number, labelPad: number): GridLayout {
-  const gridX = labelPad > 0 ? labelPad + 1 : 0;
+function makeLayout(
+  { cell, gridX, pieceX, pieceY, labels }: Pick<GridLayout, 'cell' | 'gridX' | 'pieceX' | 'pieceY' | 'labels'>,
+): GridLayout {
   const gridY = SPLIT_Y - 4 * cell;
-  const borderL = labelPad;
-  const borderR = Math.min(BUF_W - 1, gridX + cell * 8);
-  const borderT = Math.max(0, gridY - 1);
-  const borderB = Math.min(BUF_H - 1, gridY + cell * 8);
-  const labelY = borderB + 6;
-  return { cell, gridX, gridY, borderL, borderR, borderT, borderB, labelY };
+  return {
+    cell, gridX, gridY, pieceX, pieceY, labels,
+    borderL: Math.max(0, gridX - 1),
+    borderR: Math.min(BUF_W - 1, gridX + cell * 8),
+    borderT: Math.max(0, gridY - 1),
+    borderB: Math.min(BUF_H - 1, gridY + cell * 8),
+  };
 }
 
-// Small: CELL=21, LABEL_PAD=10  →  fits in 200×100
-const SMALL_LAYOUT: GridLayout = makeLayout(21, 10);
-// Large: CELL=25, no label padding  →  board fills full 200×200, markers removed
-const LARGE_LAYOUT: GridLayout = makeLayout(25, 0);
+const LAYOUTS: Record<BoardGrid, GridLayout> = {
+  // Squares from (23, 28) to (190, 195)
+  small: makeLayout({ cell: 21, gridX: 23, pieceX: 1, pieceY: 1, labels: { x: 12, y: 202 } }),
+  // Squares from (12, 12) to (211, 211)
+  largeMarked: makeLayout({ cell: 25, gridX: 12, pieceX: 3, pieceY: 4, labels: { x: 0, y: 214 } }),
+  // Squares fill both images; the border is drawn over their outermost pixels
+  largePlain: makeLayout({ cell: 28, gridX: 0, pieceX: 5, pieceY: 5, labels: null }),
+};
 
 function hlKey(file: number, rank: number, style: string): string {
   return `${file},${rank},${style}`;
@@ -145,7 +167,8 @@ export class BoardRenderer {
   // - tracks previous highlight keys for dirty-half detection
   // - reuses working pixel buffers/BMP buffers to avoid per-frame allocations
   // Callers must avoid concurrent render* calls on the same instance.
-  readonly largeGrid: boolean;
+  // The grid is fixed per instance: a setting that changes it needs a new renderer (side-effects.ts).
+  readonly grid: BoardGrid;
   private readonly g: GridLayout;
   private basePixels: Uint8Array = new Uint8Array(BUF_W * BUF_H);
   private prevBasePixels: Uint8Array = new Uint8Array(BUF_W * BUF_H);
@@ -160,16 +183,16 @@ export class BoardRenderer {
   private cachedBottomBmp: Uint8Array = initBmpBuffer();
   private drillBasePixels: Uint8Array | null = null;
 
-  constructor({ largeGrid = false }: { largeGrid?: boolean } = {}) {
-    this.largeGrid = largeGrid;
-    this.g = largeGrid ? LARGE_LAYOUT : SMALL_LAYOUT;
+  constructor(grid: BoardGrid) {
+    this.grid = grid;
+    this.g = LAYOUTS[grid];
   }
 
   /** Returns only the image halves that changed (highlight-based dirty tracking).
    * When forceBothHalves is true, always returns both halves without re-initing buffers (faster than renderFull for cross-half). */
   render(state: GameState, chess: ChessService, forceBothHalves = false): ImageRawDataUpdate[] {
     const fen = state.fen;
-    const showBoardMarkers = this.largeGrid ? false : state.showBoardMarkers;
+    const showBoardMarkers = state.showBoardMarkers;
     const fenChanged = fen !== this.lastFen;
     const markersChanged = showBoardMarkers !== this.lastShowBoardMarkers;
     const viewColor = getBoardViewColor(state);
@@ -275,7 +298,7 @@ export class BoardRenderer {
    */
   async renderPngAsync(state: GameState, chess: ChessService, forceBothHalves = false): Promise<ImageRawDataUpdate[]> {
     const fen = state.fen;
-    const showBoardMarkers = this.largeGrid ? false : state.showBoardMarkers;
+    const showBoardMarkers = state.showBoardMarkers;
     const fenChanged = fen !== this.lastFen;
     const markersChanged = showBoardMarkers !== this.lastShowBoardMarkers;
     const viewColor = getBoardViewColor(state);
@@ -365,9 +388,9 @@ export class BoardRenderer {
     const g = this.g;
     const flip = viewColor === 'b';
     drawEmptyBoard(pixels, g);
-    if (showBoardMarkers) {
-      drawFileLabels(pixels, g, flip);
-      drawRankLabels(pixels, g, flip);
+    if (showBoardMarkers && g.labels) {
+      drawFileLabels(pixels, g, g.labels.y, flip);
+      drawRankLabels(pixels, g, g.labels.x, flip);
     }
 
     const board = chess.getBoard();
@@ -695,19 +718,19 @@ function drawBorder(pixels: Uint8Array, g: GridLayout): void {
   }
 }
 
-function drawFileLabels(pixels: Uint8Array, g: GridLayout, flip = false): void {
+function drawFileLabels(pixels: Uint8Array, g: GridLayout, y: number, flip = false): void {
   const files = flip ? 'HGFEDCBA' : 'ABCDEFGH';
   for (let f = 0; f < 8; f++) {
     const lx = cellX(f, g) + Math.floor(g.cell / 2) - 2;
-    drawChar(pixels, lx, g.labelY, files[f]!);
+    drawChar(pixels, lx, y, files[f]!);
   }
 }
 
-function drawRankLabels(pixels: Uint8Array, g: GridLayout, flip = false): void {
+function drawRankLabels(pixels: Uint8Array, g: GridLayout, x: number, flip = false): void {
   const ranks = flip ? '12345678' : '87654321';
   for (let r = 0; r < 8; r++) {
     const ly = cellY(r, g) + Math.floor(g.cell / 2) - 3;
-    drawChar(pixels, 0, ly, ranks[r]!);
+    drawChar(pixels, x, ly, ranks[r]!);
   }
 }
 
@@ -763,13 +786,6 @@ function isEdgePixel(silhouette: number[], row: number, col: number): boolean {
     !isSet(silhouette, row, col - 1) || !isSet(silhouette, row, col + 1);
 }
 
-function findBottomRow(silhouette: number[]): number {
-  for (let row = PIECE_SIZE - 1; row >= 0; row--) {
-    if (silhouette[row] && silhouette[row] !== 0) return row;
-  }
-  return PIECE_SIZE - 1;
-}
-
 /**
  * Draw a one-pixel ring just outside the silhouette. With `diagonal` false only the 4 orthogonal
  * neighbours count (a thin ring without chunky corners); with it true all 8 do.
@@ -803,11 +819,8 @@ function drawPiece(
   const silhouette = PIECE_SILHOUETTES[type];
   if (!silhouette) return;
 
-  const bottomRow = findBottomRow(silhouette);
-  const x0 = cellX(file, g) + Math.floor((g.cell - PIECE_SIZE) / 2);
-  // Ensure at least 1px gap from top of cell so pieces don't touch the top
-  const topInset = Math.max(1, g.cell - 4 - bottomRow);
-  const y0 = cellY(rank, g) + topInset;
+  const x0 = cellX(file, g) + g.pieceX;
+  const y0 = cellY(rank, g) + g.pieceY;
 
   if (color === 'b') {
     // Black pieces: a thin white ring for contrast on either square colour, then a black fill.

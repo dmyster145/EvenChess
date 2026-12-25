@@ -11,8 +11,8 @@
 
 import type { GameState } from '../state/contracts';
 import type { ChessService } from '../chess/chessservice';
-import { BoardRenderer } from '../render/boardimage';
-import { getBoardLayout, BRAND_HEIGHT, TEXT_Y } from '../render/composer';
+import { BoardRenderer, boardGridFor } from '../render/boardimage';
+import { getBoardLayout, BRAND_WIDTH, BRAND_HEIGHT, TEXT_Y } from '../render/composer';
 import { getCombinedDisplayText, getCapturedDisplay } from '../state/selectors';
 import { DISPLAY_WIDTH, DISPLAY_HEIGHT } from '../state/constants';
 
@@ -42,7 +42,7 @@ function drawText(ctx: CanvasRenderingContext2D, state: GameState, layout: { tex
 
 function buildFrame(state: GameState, chess: ChessService): HTMLCanvasElement {
   const layout = getBoardLayout(state);
-  const renderer = new BoardRenderer({ largeGrid: state.boardSize === 'large' });
+  const renderer = new BoardRenderer(boardGridFor(state));
   const { pixels, width, height } = renderer.snapshotPixels(state, chess);
 
   const canvas = document.createElement('canvas');
@@ -88,14 +88,14 @@ function buildFrame(state: GameState, chess: ChessService): HTMLCanvasElement {
   const cap = getCapturedDisplay(state);
   if (cap.top || cap.bottom) {
     const stripY = layout.boardTopY - BRAND_HEIGHT;
-    const xb = layout.boardX * SCALE;
+    const xb = layout.stripX * SCALE;
     ctx.strokeStyle = `rgba(${ON[0]},${ON[1]},${ON[2]},0.4)`;
-    ctx.strokeRect(xb, stripY * SCALE, width * SCALE, BRAND_HEIGHT * SCALE);
+    ctx.strokeRect(xb, stripY * SCALE, BRAND_WIDTH * SCALE, BRAND_HEIGHT * SCALE);
     ctx.fillStyle = `rgb(${ON[0]},${ON[1]},${ON[2]})`;
     ctx.font = `${13 * SCALE}px "DM Mono", ui-monospace, monospace`;
     ctx.textBaseline = 'top';
-    ctx.fillText(cap.top, xb + 4 * SCALE, (stripY + 2) * SCALE, width * SCALE);
-    ctx.fillText(cap.bottom, xb + 4 * SCALE, (stripY + 21) * SCALE, width * SCALE);
+    ctx.fillText(cap.top, xb + 4 * SCALE, (stripY + 2) * SCALE, BRAND_WIDTH * SCALE);
+    ctx.fillText(cap.bottom, xb + 4 * SCALE, (stripY + 21) * SCALE, BRAND_WIDTH * SCALE);
   }
   return canvas;
 }

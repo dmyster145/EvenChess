@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { reduce } from '../../src/state/reducer';
 import type { GameState, PieceEntry, Action, MenuOption } from '../../src/state/contracts';
 import {
-  MODE_OPTIONS, MENU_OPTIONS, MENU_OPTION_COUNT, TIME_CONTROLS, MENU_INDEX, DRILL_OPTIONS } from '../../src/state/constants';
+  MODE_OPTIONS, MENU_OPTIONS, MENU_OPTION_COUNT, TIME_CONTROLS, MENU_INDEX, DISPLAY_OPTIONS_INDEX, DRILL_OPTIONS } from '../../src/state/constants';
 import { baseGameState } from '../helpers/game-state';
 import { ChessService } from '../../src/chess/chessservice';
 import { STARTING_FEN } from '../../src/chess/chessservice';
@@ -695,12 +695,25 @@ describe('reducer', () => {
       expect(reduce(top, { type: 'TAP' }).boardPosition).toBe('bottom');
     });
 
-    it('scrolling skips the hidden markers row onto Position when the board is large', () => {
-      const state = createTestState({ phase: 'displayOptionsSelect', menuSelectedIndex: 1, boardSize: 'large' });
+    it.each(['small', 'large'] as const)('with a %s board, scrolling visits every row in order both ways', (boardSize) => {
+      const { alignment, size, markers, position } = DISPLAY_OPTIONS_INDEX;
       // Settings phases invert the raw SCROLL direction, so 'up' advances to the next row.
-      const next = reduce(state, { type: 'SCROLL', direction: 'up' });
-      expect(next.menuSelectedIndex).toBe(3);
-      expect(reduce(next, { type: 'SCROLL', direction: 'down' }).menuSelectedIndex).toBe(1);
+      const visit = (direction: 'up' | 'down') => {
+        let state = createTestState({ phase: 'displayOptionsSelect', menuSelectedIndex: alignment, boardSize });
+        return [1, 2, 3, 4].map(() => (state = reduce(state, { type: 'SCROLL', direction })).menuSelectedIndex);
+      };
+      expect(visit('up')).toEqual([size, markers, position, alignment]);
+      expect(visit('down')).toEqual([position, markers, size, alignment]);
+    });
+
+    it('with a large board, a tap on the markers row turns them off', () => {
+      const state = createTestState({
+        phase: 'displayOptionsSelect',
+        menuSelectedIndex: DISPLAY_OPTIONS_INDEX.markers,
+        boardSize: 'large',
+        showBoardMarkers: true,
+      });
+      expect(reduce(state, { type: 'TAP' }).showBoardMarkers).toBe(false);
     });
   });
 

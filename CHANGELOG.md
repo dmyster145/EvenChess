@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.0 — Unreleased
+
+### Added
+
+- **A–H and 1–8 markers on the large board.** Display Options → Board Markers now works
+  for both sizes, so the setting you already have applies to the large board too.
+
+### Changed
+
+- **The large board is bigger with Board Markers off.** Its squares grow from 25 to 28
+  pixels and use the space of the labels. With markers on they keep their size.
+- The small board, and the large one with markers, sit slightly lower than before, and a
+  little further left with Right alignment or further right with Center alignment.
+
 ## 2.1.4 — Unreleased
 
 ### Fixed

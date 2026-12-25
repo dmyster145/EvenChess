@@ -1,8 +1,9 @@
 /**
  * Page Composer — translates GameState into Even Hub SDK container configs.
  * 2-column layout: text on left, board on right (split into 2 image containers).
- * The board's position depends on state.boardAlignment (and the View Log screen). Both board
- * sizes use the same containers; boardSize only changes how cells are drawn inside them.
+ * The board's position depends on state.boardAlignment (and the View Log screen). Its containers
+ * never depend on boardSize or showBoardMarkers, so changing those needs no page rebuild; they only
+ * change what boardimage.ts draws inside.
  */
 
 import {
@@ -39,15 +40,21 @@ const CONTAINER_NAME_BRAND = 'brand';
 const CONTAINER_NAME_INPUT = 'input';
 
 // The brand container is repurposed as the captured-pieces strip directly above the
-// board: full board width, occupying the ~44px gap above the board. It also shows the
+// board, centered over it, occupying the 44px gap above the board. It also shows the
 // CHECK!/CHECKMATE! banner in place of the strip.
 const BRAND_WIDTH = 200;
 const BRAND_HEIGHT = 40;
 
-// Board image size (per half). G2 firmware hard-caps image containers at 200×100 regardless of
-// byte size or format, so the "large" board is drawn with bigger cells inside the same containers.
-const IMAGE_WIDTH = 200;
-const IMAGE_HEIGHT = 100;
+// Size of each of the board's two stacked images, the same for every board. The SDK allows image
+// containers of 20–288 × 20–144.
+const IMAGE_WIDTH = 224;
+const IMAGE_HEIGHT = 112;
+
+/** Top of the board images. */
+const BOARD_TOP_Y = 44;
+
+/** Centers the 200px strip over the board. */
+const STRIP_OFFSET_X = (IMAGE_WIDTH - BRAND_WIDTH) / 2;
 
 /** Top of the HUD text in the gameplay layout (the strip sits above the board, not the text). */
 const TEXT_Y = 8;
@@ -56,10 +63,10 @@ const TEXT_Y = 8;
 const TEXT_BOARD_GAP = 8;
 
 export interface BoardLayout {
-  imageWidth: number;
-  imageHeight: number;
   boardX: number;
   boardTopY: number;
+  /** Left edge of the captured-pieces strip above the board. */
+  stripX: number;
   textWidth: number;
 }
 
@@ -68,12 +75,6 @@ export interface BoardLayout {
  * When center alignment + viewLog, board shifts right so the full text width is available.
  */
 export function getBoardLayout(state: GameState): BoardLayout {
-  const imageWidth = IMAGE_WIDTH;
-  const imageHeight = IMAGE_HEIGHT;
-
-  // Both board sizes are vertically centered within the 288px display height.
-  const boardTopY = Math.floor((DISPLAY_HEIGHT - imageHeight * 2) / 2);
-
   const isCenter = state.boardAlignment === 'center';
   // When viewing the move log in center alignment, temporarily shift to right so full text width is available.
   const useRight = !isCenter || state.phase === 'viewLog';
@@ -83,14 +84,14 @@ export function getBoardLayout(state: GameState): BoardLayout {
 
   let boardX: number;
   if (useRight) {
-    boardX = DISPLAY_WIDTH - imageWidth;
+    boardX = DISPLAY_WIDTH - IMAGE_WIDTH;
   } else {
-    boardX = Math.max(MIN_CENTER_BOARD_X, Math.floor((DISPLAY_WIDTH - imageWidth) / 2));
+    boardX = Math.max(MIN_CENTER_BOARD_X, Math.floor((DISPLAY_WIDTH - IMAGE_WIDTH) / 2));
   }
 
   const textWidth = boardX - TEXT_BOARD_GAP;
 
-  return { imageWidth, imageHeight, boardX, boardTopY, textWidth };
+  return { boardX, boardTopY: BOARD_TOP_Y, stripX: boardX + STRIP_OFFSET_X, textWidth };
 }
 
 // ---------------------------------------------------------------------------
@@ -196,8 +197,7 @@ interface ContainerSet {
 }
 
 function buildContainers(state: GameState): ContainerSet {
-  const layout = getBoardLayout(state);
-  const { imageWidth, imageHeight, boardX, boardTopY, textWidth } = layout;
+  const { boardX, boardTopY, stripX, textWidth } = getBoardLayout(state);
 
   const textObjects: TextContainerProperty[] = [];
   const imageObjects: ImageContainerProperty[] = [];
@@ -220,8 +220,8 @@ function buildContainers(state: GameState): ContainerSet {
     new ImageContainerProperty({
       xPosition: boardX,
       yPosition: boardTopY,
-      width: imageWidth,
-      height: imageHeight,
+      width: IMAGE_WIDTH,
+      height: IMAGE_HEIGHT,
       containerID: CONTAINER_ID_IMAGE_TOP,
       containerName: CONTAINER_NAME_IMAGE_TOP,
     }),
@@ -230,24 +230,24 @@ function buildContainers(state: GameState): ContainerSet {
   imageObjects.push(
     new ImageContainerProperty({
       xPosition: boardX,
-      yPosition: boardTopY + imageHeight,
-      width: imageWidth,
-      height: imageHeight,
+      yPosition: boardTopY + IMAGE_HEIGHT,
+      width: IMAGE_WIDTH,
+      height: IMAGE_HEIGHT,
       containerID: CONTAINER_ID_IMAGE_BOTTOM,
       containerName: CONTAINER_NAME_IMAGE_BOTTOM,
     }),
   );
 
   // Brand container, repurposed as the captured-pieces strip directly above the board:
-  // same x/width as the board, filling the gap between the top of the display and the
-  // board. Renders the captured silhouettes (or the CHECK!/CHECKMATE! banner). Only
-  // placed when the gap can fit it.
+  // centered over it, filling the gap between the top of the display and the board.
+  // Renders the captured silhouettes (or the CHECK!/CHECKMATE! banner). Only placed when
+  // the gap can fit it.
   if (boardTopY >= BRAND_HEIGHT + 2) {
     imageObjects.push(
       new ImageContainerProperty({
-        xPosition: boardX,
+        xPosition: stripX,
         yPosition: boardTopY - BRAND_HEIGHT,
-        width: imageWidth,
+        width: BRAND_WIDTH,
         height: BRAND_HEIGHT,
         containerID: CONTAINER_ID_BRAND,
         containerName: CONTAINER_NAME_BRAND,

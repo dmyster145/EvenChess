@@ -22,7 +22,7 @@
 import { ChessService } from './chess/chessservice';
 import { createStore } from './state/store';
 import { mapEvenHubEvent } from './input/actions';
-import { BoardRenderer } from './render/boardimage';
+import { BoardRenderer, boardGridFor } from './render/boardimage';
 import { type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { TurnLoop } from './engine/turnloop';
 import { getEngineProfile } from './engine/profiles';
@@ -79,7 +79,7 @@ export async function initApp(theme: ThemeController): Promise<void> {
   const initialState = await loadInitialAppState(chess);
   const store = createStore(initialState);
   const rendererRef: { current: BoardRenderer } = {
-    current: new BoardRenderer({ largeGrid: initialState.boardSize === 'large' }),
+    current: new BoardRenderer(boardGridFor(initialState)),
   };
   const initialProfile = getEngineProfile(initialState.difficulty, initialState.customSkillLevel);
   const turnLoop = new TurnLoop(chess, store, initialProfile);
@@ -154,9 +154,10 @@ export async function initApp(theme: ThemeController): Promise<void> {
       debugLog('background-restore skipped', { reason: 'missing, other version, or bad position' }, 'BG');
       return;
     }
-    if (rendererRef.current.largeGrid !== (restored.boardSize === 'large')) {
-      rendererRef.current = new BoardRenderer({ largeGrid: restored.boardSize === 'large' });
-    }
+    // side-effects.ts swaps the renderer too, but it isn't subscribed yet when a snapshot that came
+    // in early is replayed right here.
+    const grid = boardGridFor(restored);
+    if (rendererRef.current.grid !== grid) rendererRef.current = new BoardRenderer(grid);
     store.dispatch({ type: 'RESTORE_STATE', state: restored });
     flush.setForceFullRefresh();
     branding.forceNextRefresh();

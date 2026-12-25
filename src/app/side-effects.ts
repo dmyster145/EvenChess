@@ -27,7 +27,7 @@ import { resolvePlayerColor, DRILL_PHASES, GAME_PHASES, MENU_PHASES, SUBMENU_PHA
 import { getEngineProfile } from '../engine/profiles';
 import { extendTapCooldown, TAP_COOLDOWN_MENU_MS, TAP_COOLDOWN_DESTSELECT_MS } from '../input/actions';
 import { composePageForState } from '../render/composer';
-import { BoardRenderer as BoardRendererClass } from '../render/boardimage';
+import { BoardRenderer as BoardRendererClass, boardGridFor } from '../render/boardimage';
 
 export interface SideEffectsDeps {
   store: Store;
@@ -38,7 +38,7 @@ export interface SideEffectsDeps {
   branding: BrandingController;
   bulletTimer: BulletTimerController;
   autosave: AutosaveController;
-  /** Mutable container so a boardSize change can swap the renderer instance the flush uses. */
+  /** Mutable container so a change of the board's grid can swap the renderer instance the flush uses. */
   rendererRef: { current: BoardRenderer };
   voice: Pick<VoiceController, 'cancel'>;
 }
@@ -152,11 +152,14 @@ export function createSideEffects(deps: SideEffectsDeps): SideEffectsController 
 
     if (state.boardSize !== prevState.boardSize) {
       void saveBoardSize(state.boardSize);
-      // Small and large boards share container dimensions (200×100 each); only the cell render
-      // size differs. Replacing the renderer rebuilds its internal pixel buffers at the new grid;
-      // we explicitly do NOT rebuild the page (no updatePage call) since the layout is unchanged.
-      // forceFullRefresh on the next flush re-renders both halves at the new size.
-      deps.rendererRef.current = new BoardRendererClass({ largeGrid: state.boardSize === 'large' });
+    }
+
+    const grid = boardGridFor(state);
+    if (grid !== deps.rendererRef.current.grid) {
+      // The board size changed, or the markers of a large board (it has bigger squares without them),
+      // here or by a background restore. Every grid is drawn inside the same image containers (see
+      // composer.ts), so this needs a new renderer and a full redraw but no page rebuild.
+      deps.rendererRef.current = new BoardRendererClass(grid);
       deps.flush.setForceFullRefresh();
       deps.branding.forceNextRefresh();
     }

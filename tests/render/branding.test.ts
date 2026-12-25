@@ -92,7 +92,7 @@ describe('BMP palettes', () => {
 
   it('draws the board in white', () => {
     const chess = new ChessService();
-    const [top] = new BoardRenderer().renderFull(baseGameState(), chess);
+    const [top] = new BoardRenderer('small').renderFull(baseGameState(), chess);
     const data = Array.from(top!.imageData as Uint8Array);
     expect(String.fromCharCode(data[0]!, data[1]!)).toBe('BM');
     expect(data.slice(58, 62)).toEqual([255, 255, 255, 0]);

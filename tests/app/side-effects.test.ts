@@ -3,7 +3,7 @@ import { createSideEffects, type SideEffectsDeps } from '../../src/app/side-effe
 import { createStore } from '../../src/state/store';
 import type { GameState } from '../../src/state/contracts';
 import { ChessService } from '../../src/chess/chessservice';
-import { BoardRenderer } from '../../src/render/boardimage';
+import { BoardRenderer, boardGridFor } from '../../src/render/boardimage';
 import { DIFFICULTY_OPTIONS, MENU_INDEX, PLAY_AS_OPTIONS, RESET_CONFIRM_INDEX } from '../../src/state/constants';
 import { getEngineProfile } from '../../src/engine/profiles';
 import * as persistence from '../../src/storage/persistence';
@@ -99,7 +99,7 @@ function setup(initial: Partial<GameState> = {}, chess = new ChessService()) {
       clear: () => { log.push('autosave.clear'); },
       flushNow: () => {},
     },
-    rendererRef: { current: new BoardRenderer() },
+    rendererRef: { current: new BoardRenderer(boardGridFor(store.getState())) },
     voice: { cancel: () => { log.push('voice.cancel'); } },
   } as unknown as SideEffectsDeps;
   const sideEffects = createSideEffects(deps);
@@ -231,13 +231,30 @@ describe('side-effects: settings persistence', () => {
     });
   });
 
-  it('a board size change swaps in a renderer for the new grid and forces a full repaint', () => {
-    const { sideEffects, rendererRef, count } = setup();
+  it.each([
+    ['small to large', { boardSize: 'small' }, { boardSize: 'large' }, 'largeMarked'],
+    ['large to small, markers off', { boardSize: 'large', showBoardMarkers: false }, { boardSize: 'small' }, 'small'],
+    ['markers off on the large board', { boardSize: 'large' }, { showBoardMarkers: false }, 'largePlain'],
+    ['markers on on the large board', { boardSize: 'large', showBoardMarkers: false }, { showBoardMarkers: true }, 'largeMarked'],
+  ] as const)('%s: a renderer for the new grid and a full repaint, on the same page', (_name, from, change, grid) => {
+    const { sideEffects, rendererRef, count } = setup(from);
+    const before = { ...base, ...from };
     const oldRenderer = rendererRef.current;
-    sideEffects.onStateChange({ ...base, boardSize: 'large' }, base);
+    sideEffects.onStateChange({ ...before, ...change }, before);
     expect(rendererRef.current).not.toBe(oldRenderer);
+    expect(rendererRef.current.grid).toBe(grid);
+    expect(count('bridge.updatePage')).toBe(0);
     expect(count('flush.setForceFullRefresh')).toBe(1);
     expect(count('branding.forceNextRefresh')).toBe(1);
+  });
+
+  it('markers on the small board keep the renderer and its change tracking', () => {
+    const { sideEffects, rendererRef, count } = setup();
+    const oldRenderer = rendererRef.current;
+    sideEffects.onStateChange({ ...base, showBoardMarkers: false }, base);
+    expect(rendererRef.current).toBe(oldRenderer);
+    expect(count('flush.setForceFullRefresh')).toBe(0);
+    expect(count('flush.schedule')).toBe(1);
   });
 
   it('a board alignment change rebuilds the page once', () => {
