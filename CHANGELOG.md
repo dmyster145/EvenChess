@@ -6,6 +6,8 @@
 
 - **A–H and 1–8 markers on the large board.** Display Options → Board Markers now works
   for both sizes, so the setting you already have applies to the large board too.
+  Thanks to Rustam Akhmedov, who pointed out that the glasses allow larger images and sent
+  his own version.
 
 ### Changed
 
@@ -20,7 +22,8 @@
 
 - The display no longer freezes when the glasses report that they are not worn, in the
   case, or disconnected. An incomplete or outdated report used to stop all drawing
-  while taps and scrolls still worked.
+  while taps and scrolls still worked. Thanks to Rustam Akhmedov for reporting this,
+  finding the cause and sending a fix.
 
 ## 2.1.3 — Unreleased
 
