@@ -66,10 +66,13 @@ Read the comments in these files before changing them.
   storage, shutdown) goes through one promise chain with per-call timeouts; concurrent calls
   can crash the connection. Image/text updates are latest-wins per container.
 - **Image size cap** (`src/render/composer.ts`): the SDK allows image containers of 20–288 ×
-  20–144, so the board is two stacked 224×112 images. Every board size, with or without
-  markers, uses the same containers and only draws another grid inside them
-  (`boardGridFor` in `boardimage.ts`), so changing either setting never rebuilds the page.
-  Every image must have exactly its container's size.
+  20–144, so the board is two stacked images: 224×112 on top, 224×116 below (the file letters
+  need the extra rows). Every board size, with or without markers, uses the same containers and
+  only draws another grid inside them (`boardGridFor` in `boardimage.ts`), so changing either
+  setting never rebuilds the page. Every image must have exactly its container's size.
+- **Strip above the board** (`src/render/branding.ts`): its container doesn't move either.
+  Captured pieces and the CHECK! banners are drawn lower or higher inside it to stay close to
+  the current board (`STRIP_DROP`), so a new grid needs a new strip image too.
 - **Input-capture container** (`composer.ts`, `USE_INPUT_CAPTURE_CONTAINER`): an invisible
   full-screen container behind everything receives gestures, so the firmware doesn't scroll
   the visible menu text.

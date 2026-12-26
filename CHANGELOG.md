@@ -11,8 +11,9 @@
 
 ### Changed
 
-- **The large board is bigger with Board Markers off.** Its squares grow from 25 to 28
-  pixels and use the space of the labels. With markers on they keep their size.
+- **The large board is bigger.** Its squares grow from 25 to 26 pixels with Board Markers
+  on, and to 28 pixels with them off, when the board uses the space of the labels too.
+- **Captured pieces and the CHECK! and CHECKMATE! banners sit closer to the large board.**
 - The small board, and the large one with markers, sit slightly lower than before, and a
   little further left with Right alignment or further right with Center alignment.
 

@@ -16,16 +16,17 @@ vi.mock('../../src/render/png-encode', async (importOriginal) => {
   return { ...actual, encodePixelsToPng: vi.fn(actual.encodePixelsToPng) };
 });
 
-// Every board is drawn on the same 224x224 pixels, sent as two images of 112 rows.
+// Every board is drawn on the same 224x228 pixels, sent as two images of 112 and 116 rows.
 const WIDTH = 224;
-const HEIGHT = 112;
+const TOP_HEIGHT = 112;
+const BOTTOM_HEIGHT = 116;
 
 // Geometry of the three grids, mirroring LAYOUTS in src/render/boardimage.ts: the first square, and
 // where the rank numbers (x) and file letters (y) start. `border` is how far the border reaches into
 // the outermost squares.
 const GRIDS = {
   small: { grid: 'small', cell: 21, x: 23, y: 28, border: 0, labels: { x: 12, y: 202 } },
-  largeMarked: { grid: 'largeMarked', cell: 25, x: 12, y: 12, border: 0, labels: { x: 0, y: 214 } },
+  largeMarked: { grid: 'largeMarked', cell: 26, x: 14, y: 8, border: 0, labels: { x: 1, y: 220 } },
   largePlain: { grid: 'largePlain', cell: 28, x: 0, y: 0, border: 1, labels: null },
 } as const;
 type Grid = (typeof GRIDS)[keyof typeof GRIDS];
@@ -90,8 +91,8 @@ function decodeBmp(data: Uint8Array): Uint8Array {
 
 const ids = (updates: ImageRawDataUpdate[]) => updates.map((u) => u.containerID);
 const bytes = (u: ImageRawDataUpdate) => u.imageData as Uint8Array;
-const top = (pixels: Uint8Array) => pixels.slice(0, WIDTH * HEIGHT);
-const bottom = (pixels: Uint8Array) => pixels.slice(WIDTH * HEIGHT);
+const top = (pixels: Uint8Array) => pixels.slice(0, WIDTH * TOP_HEIGHT);
+const bottom = (pixels: Uint8Array) => pixels.slice(WIDTH * TOP_HEIGHT);
 
 /** Container ID and dimensions, the latter read from the PNG or BMP header. */
 function sizeOf(u: ImageRawDataUpdate): string {
@@ -102,8 +103,8 @@ function sizeOf(u: ImageRawDataUpdate): string {
   if (!png) expect([data.length, view.getUint32(2, true)]).toEqual(Array(2).fill(62 + Math.ceil(width / 32) * 4 * height));
   return `${u.containerID}: ${width}x${height} ${png ? 'png' : 'bmp'}`;
 }
-const TOP_SIZE = `${CONTAINER_ID_IMAGE_TOP}: ${WIDTH}x${HEIGHT}`;
-const BOTTOM_SIZE = `${CONTAINER_ID_IMAGE_BOTTOM}: ${WIDTH}x${HEIGHT}`;
+const TOP_SIZE = `${CONTAINER_ID_IMAGE_TOP}: ${WIDTH}x${TOP_HEIGHT}`;
+const BOTTOM_SIZE = `${CONTAINER_ID_IMAGE_BOTTOM}: ${WIDTH}x${BOTTOM_HEIGHT}`;
 
 /** The 5x7 pixels whose top-left corner is (x, y), as rows of '#' and '.'. */
 function glyphAt(pixels: Uint8Array, x: number, y: number): string[] {
@@ -204,6 +205,25 @@ describe('BoardRenderer markers', () => {
     });
   }
 
+  it.each([
+    // Columns of the rank numbers, rows of the file letters, and the empty pixels between each and
+    // the border. The picture has columns 0–223 and rows 0–227.
+    ['small', { numbers: [12, 16], letters: [202, 208], gaps: [5, 5] }],
+    ['largeMarked', { numbers: [1, 5], letters: [220, 226], gaps: [7, 3] }],
+  ] as const)('%s grid: the labels are inside the picture, clear of the border', (name, expected) => {
+    const grid = GRIDS[name];
+    const { state, chess } = stateFor(KINGS_ONLY, { showBoardMarkers: true });
+    const on = snapshot(state, chess, grid);
+    const off = snapshot({ ...state, showBoardMarkers: false }, chess, grid);
+    const label = [...on.keys()].filter((i) => on[i] !== off[i]).map((i) => [i % WIDTH, Math.floor(i / WIDTH)] as const);
+    const besideBoard = label.filter(([x]) => x < grid.x - 1).map(([x]) => x);
+    const belowBoard = label.filter(([x]) => x >= grid.x - 1).map(([, y]) => y);
+    const range = (values: number[]) => [Math.min(...values), Math.max(...values)] as const;
+    const [numbers, letters] = [range(besideBoard), range(belowBoard)];
+    const border = { left: grid.x - 1, bottom: grid.y + 8 * grid.cell };
+    expect({ numbers, letters, gaps: [border.left - numbers[1] - 1, letters[0] - border.bottom - 1] }).toEqual(expected);
+  });
+
   it('the plain large grid has no room for markers and never draws them', () => {
     const { state, chess } = stateFor(undefined, { showBoardMarkers: true });
     const on = snapshot(state, chess, GRIDS.largePlain);
@@ -221,12 +241,12 @@ describe('BoardRenderer borders and centering', () => {
   it.each([
     // Just outside the squares, except where those fill the whole picture.
     ['small', 22, 27, 191, 196],
-    ['largeMarked', 11, 11, 212, 212],
+    ['largeMarked', 13, 7, 222, 216],
     ['largePlain', 0, 0, 223, 223],
   ] as const)('%s grid: a full border from (%i, %i) to (%i, %i)', (name, left, topRow, right, bottomRow) => {
     const { state, chess } = stateFor(KINGS_ONLY);
     const { pixels, width, height } = new BoardRenderer(name).snapshotPixels(state, chess);
-    expect({ width, height, length: pixels.length }).toEqual({ width: 224, height: 224, length: 224 * 224 });
+    expect({ width, height, length: pixels.length }).toEqual({ width: 224, height: 228, length: 224 * 228 });
     const at = (x: number, y: number) => pixels[y * 224 + x];
     const xs = Array.from({ length: right - left + 1 }, (_, i) => left + i);
     const ys = Array.from({ length: bottomRow - topRow + 1 }, (_, i) => topRow + i);
@@ -250,24 +270,24 @@ describe('BoardRenderer borders and centering', () => {
   }
 
   it.each([
-    // White rook on d4: 15x18 pixels. Small and marked large as in 2.1.4.
+    // White rook on d4: 15x18 pixels. Small as in 2.1.4.
     ['small', [2, 4, 1, 2]],
-    ['largeMarked', [4, 6, 4, 3]],
+    ['largeMarked', [5, 6, 4, 4]],
     ['largePlain', [6, 7, 5, 5]],
   ] as const)('%s grid: a piece sits in the middle of its square', (name, expected) => {
     const { state, chess } = stateFor('4k3/8/8/8/3R4/8/8/4K3 w - - 0 1');
     expect(margins(snapshot(state, chess, GRIDS[name]), GRIDS[name], 3, 4)).toEqual(expected);
   });
 
-  it('largePlain grid: the selection frame fills its square evenly, and the target X is centred', () => {
+  it.each(['largeMarked', 'largePlain'] as const)('%s grid: the selection frame fills its square evenly, and the target X is centred', (name) => {
     const base = stateFor('4k3/8/8/8/3R4/8/8/4K3 w - - 0 1');
-    const { largePlain } = GRIDS;
-    const idle = snapshot(base.state, base.chess, largePlain);
-    const shown = snapshot(selecting(base, 'd4', 'destSelect', 'd6'), base.chess, largePlain);
-    expect(changedCells(idle, shown, largePlain)).toEqual(['3,2', '3,4']);
-    expect(margins(shown, largePlain, 3, 4)).toEqual([0, 0, 0, 0]);
-    // d6 is dark: a dark X with a lit outline, 21x20 pixels, so 3 and 4 is as even as it gets.
-    expect(margins(shown, largePlain, 3, 2)).toEqual([3, 4, 4, 4]);
+    const grid = GRIDS[name];
+    const idle = snapshot(base.state, base.chess, grid);
+    const shown = snapshot(selecting(base, 'd4', 'destSelect', 'd6'), base.chess, grid);
+    expect(changedCells(idle, shown, grid)).toEqual(['3,2', '3,4']);
+    expect(margins(shown, grid, 3, 4)).toEqual([0, 0, 0, 0]);
+    // d6 is dark: a dark X with a lit outline, an odd number of pixels wide, so 3 and 4 is as even as it gets.
+    expect(margins(shown, grid, 3, 2)).toEqual([3, 4, 4, 4]);
   });
 });
 
@@ -442,15 +462,25 @@ describe('BoardRenderer dirty-half tracking', () => {
 describe('BoardRenderer BMP encoding', () => {
   it('writes a bottom-up 1-bit BMP header', () => {
     const { state, chess } = stateFor();
-    const [topImage] = new BoardRenderer('small').renderFull(state, chess);
-    const view = new DataView(bytes(topImage!).buffer);
-    expect(String.fromCharCode(view.getUint8(0), view.getUint8(1))).toBe('BM');
-    expect(view.getInt32(22, true)).toBe(HEIGHT); // positive: bottom-up
-    expect(view.getUint16(28, true)).toBe(1);
+    const headers = new BoardRenderer('small').renderFull(state, chess).map((image) => {
+      const view = new DataView(bytes(image).buffer);
+      return {
+        signature: String.fromCharCode(view.getUint8(0), view.getUint8(1)),
+        fileSize: view.getUint32(2, true),
+        height: view.getInt32(22, true), // positive: bottom-up
+        bitsPerPixel: view.getUint16(28, true),
+        pixelBytes: view.getUint32(34, true),
+      };
+    });
+    // 28 bytes per row
+    expect(headers).toEqual([
+      { signature: 'BM', fileSize: 62 + 3136, height: TOP_HEIGHT, bitsPerPixel: 1, pixelBytes: 3136 },
+      { signature: 'BM', fileSize: 62 + 3248, height: BOTTOM_HEIGHT, bitsPerPixel: 1, pixelBytes: 3248 },
+    ]);
   });
 
   for (const [name, { grid }] of Object.entries(GRIDS)) {
-    it(`${name} grid: the two images decode to the top and bottom halves of the composed board`, () => {
+    it(`${name} grid: the two images decode to the top and bottom parts of the composed board`, () => {
       const { state, chess } = stateFor(undefined, { showBoardMarkers: true });
       const renderer = new BoardRenderer(grid);
       const [topImage, bottomImage] = renderer.renderFull(state, chess);

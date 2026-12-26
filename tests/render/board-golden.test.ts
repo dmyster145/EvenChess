@@ -1,7 +1,10 @@
 /**
- * The small board must look exactly as it did in 2.1.4, when its images were 200x100 each. It is now
- * drawn 12px further right and down in the larger images it shares with the large board, and the
- * pixels around it stay dark. The hashes were recorded from the 2.1.4 code: one per 200x200 picture.
+ * Two boards must keep the pictures they had, with only dark pixels around them:
+ * - the small board looks exactly as in 2.1.4, when its images were 200x100 each. It is now drawn
+ *   12px further right and down in the larger images it shares with the large board.
+ * - the large board without markers fills the first 224 rows, as it did before the bottom image grew
+ *   from 112 to 116 rows.
+ * The hashes were recorded from the code before those changes: one per picture.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -11,10 +14,12 @@ import { BoardRenderer } from '../../src/render/boardimage';
 import { buildInitialState, type GameState } from '../../src/state/contracts';
 import { ChessService } from '../../src/chess/chessservice';
 
-/** Where the 2.1.4 picture starts in the new one, and how large it is. */
-const LEFT = 12;
-const TOP = 12;
-const OLD_SIZE = 200;
+/** Where the recorded picture starts in the new one (both x and y), and how large it is. */
+const RECORDED = {
+  small: { from: 12, size: 200 },
+  largePlain: { from: 0, size: 224 },
+} as const;
+type Recorded = keyof typeof RECORDED;
 
 const MIDGAME = 'r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 9';
 const ENDGAME = '8/5pk1/1R4p1/4P2p/r6P/6P1/5PK1/8 w - - 0 40';
@@ -36,12 +41,13 @@ function rowsOf(update: ImageRawDataUpdate): string[] {
     Array.from({ length: width }, (_, x) => (data[62 + (height - 1 - y) * stride + (x >> 3)]! >> (7 - (x & 7))) & 1).join(''));
 }
 
-/** Hash of the 2.1.4 part of a picture made of both images, plus the number of lit pixels around it. */
-async function picture(updates: ImageRawDataUpdate[]): Promise<{ hash: string; litAround: number }> {
+/** Hash of the recorded part of a picture made of both images, plus the number of lit pixels around it. */
+async function picture(grid: Recorded, updates: ImageRawDataUpdate[]): Promise<{ hash: string; litAround: number }> {
   expect(updates).toHaveLength(2);
+  const { from, size } = RECORDED[grid];
   const rows = updates.flatMap(rowsOf);
-  const old = rows.slice(TOP, TOP + OLD_SIZE).map((r) => r.slice(LEFT, LEFT + OLD_SIZE)).join('');
-  expect(old).toHaveLength(OLD_SIZE * OLD_SIZE);
+  const old = rows.slice(from, from + size).map((r) => r.slice(from, from + size)).join('');
+  expect(old).toHaveLength(size * size);
   const lit = (s: string) => s.split('1').length - 1;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(old)));
   const hash = [...digest.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -52,7 +58,7 @@ type Position = { state: GameState; chess: ChessService };
 
 function position(fen: string | undefined, overrides: Partial<GameState>): Position {
   const chess = new ChessService(fen);
-  return { state: { ...buildInitialState(chess), boardSize: 'small', ...overrides }, chess };
+  return { state: { ...buildInitialState(chess), ...overrides }, chess };
 }
 
 /** The piece on `square` selected with its first move as the target. */
@@ -74,6 +80,21 @@ const POSITIONS = {
   },
 };
 
+/** Both encodings of a position. */
+async function pictures(grid: Recorded, { state, chess }: Position): Promise<unknown[]> {
+  return [
+    await picture(grid, new BoardRenderer(grid).renderFull(state, chess)),
+    await picture(grid, await new BoardRenderer(grid).renderPngAsync(state, chess, true)),
+  ];
+}
+
+const ACADEMY = {
+  'coordinate drill, c6': (r: BoardRenderer) => r.renderDrillBoard(2, 5),
+  'coordinate drill, h1': (r: BoardRenderer) => r.renderDrillBoard(7, 0),
+  'knight path': (r: BoardRenderer) => r.renderKnightPathBoard(1, 0, 6, 6, 2, 2),
+  'puzzle or famous game': (r: BoardRenderer) => r.renderFromFen(MIDGAME),
+};
+
 describe('the small board is the 2.1.4 picture in the middle of the new one', () => {
   it.each<[keyof typeof POSITIONS, boolean, string]>([
     ['start', true, 'a326a831343de5f6'],
@@ -87,17 +108,38 @@ describe('the small board is the 2.1.4 picture in the middle of the new one', ()
     ['promotion', true, 'f7c2618c269a9b0d'],
     ['promotion', false, '7393cb38b21d13cd'],
   ])('%s, markers %s, as BMP and as PNG', async (name, showBoardMarkers, hash) => {
-    const { state, chess } = POSITIONS[name]({ showBoardMarkers });
-    expect(await picture(new BoardRenderer('small').renderFull(state, chess))).toEqual({ hash, litAround: 0 });
-    expect(await picture(await new BoardRenderer('small').renderPngAsync(state, chess, true))).toEqual({ hash, litAround: 0 });
+    const shown = await pictures('small', POSITIONS[name]({ boardSize: 'small', showBoardMarkers }));
+    expect(shown).toEqual([{ hash, litAround: 0 }, { hash, litAround: 0 }]);
   });
 
-  it.each<[string, (r: BoardRenderer) => ImageRawDataUpdate[], string]>([
-    ['coordinate drill, c6', (r) => r.renderDrillBoard(2, 5), 'da9c71cbd1303a9a'],
-    ['coordinate drill, h1', (r) => r.renderDrillBoard(7, 0), '9ab3588b4768304a'],
-    ['knight path', (r) => r.renderKnightPathBoard(1, 0, 6, 6, 2, 2), '48d0fb8471e22ecc'],
-    ['puzzle or famous game', (r) => r.renderFromFen(MIDGAME), '2ad72b7fb33798aa'],
-  ])('Academy: %s', async (_name, draw, hash) => {
-    expect(await picture(draw(new BoardRenderer('small')))).toEqual({ hash, litAround: 0 });
+  it.each<[keyof typeof ACADEMY, string]>([
+    ['coordinate drill, c6', 'da9c71cbd1303a9a'],
+    ['coordinate drill, h1', '9ab3588b4768304a'],
+    ['knight path', '48d0fb8471e22ecc'],
+    ['puzzle or famous game', '2ad72b7fb33798aa'],
+  ])('Academy: %s', async (name, hash) => {
+    expect(await picture('small', ACADEMY[name](new BoardRenderer('small')))).toEqual({ hash, litAround: 0 });
+  });
+});
+
+describe('the large board without markers is the recorded picture, with the rows below it blank', () => {
+  it.each<[keyof typeof POSITIONS, string]>([
+    ['start', 'de8a0688ae911003'],
+    ['start, playing Black', '41302c5fe8fee290'],
+    ['middlegame from the top, knight move shown', 'd59e4f67961ed446'],
+    ['endgame, rank band shown', 'd795e9b7200cb4fa'],
+    ['promotion', '3149b8e15a7ed3e5'],
+  ])('%s, as BMP and as PNG', async (name, hash) => {
+    const shown = await pictures('largePlain', POSITIONS[name]({ boardSize: 'large', showBoardMarkers: false }));
+    expect(shown).toEqual([{ hash, litAround: 0 }, { hash, litAround: 0 }]);
+  });
+
+  it.each<[keyof typeof ACADEMY, string]>([
+    ['coordinate drill, c6', '75fadbe5e9cbb763'],
+    ['coordinate drill, h1', 'db80755ffc04c882'],
+    ['knight path', 'fd403e79d3c4850e'],
+    ['puzzle or famous game', 'ff76ab98defa1c4f'],
+  ])('Academy: %s', async (name, hash) => {
+    expect(await picture('largePlain', ACADEMY[name](new BoardRenderer('largePlain')))).toEqual({ hash, litAround: 0 });
   });
 });

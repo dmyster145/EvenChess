@@ -235,8 +235,12 @@ export function createSideEffects(deps: SideEffectsDeps): SideEffectsController 
     // lifecycle.ts schedules a flush itself if the user answers "No".
     if (deps.bridge.isExitDialogPending()) return;
 
-    // Branding state may have changed (gameOver, inCheck) — schedule a sync.
-    deps.branding.schedule();
+    // Branding state may have changed (gameOver, inCheck) — schedule a sync. With another grid the
+    // strip changes at once: during the debounce, a strip still waiting in the bridge could go out
+    // for the old board. Compared with the previous state, not the renderer, which a background
+    // restore has already swapped (app.ts).
+    if (grid !== boardGridFor(prevState)) deps.branding.syncNow();
+    else deps.branding.schedule();
 
     // Display flush — coalesced by flush.ts's debounce.
     deps.flush.schedule();

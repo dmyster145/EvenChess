@@ -91,13 +91,13 @@ describe('createBranding', () => {
   it('sends the CHECK! banner while in check', () => {
     store = createStore({ ...buildInitialState(chess), inCheck: true });
     makeBranding().syncNow();
-    expect(bridge.brandSends).toEqual([renderCheckBrandingImage()]);
+    expect(bridge.brandSends).toEqual([renderCheckBrandingImage(12)]);
   });
 
   it('sends the CHECKMATE! banner once the game ends in checkmate (even though inCheck is set too)', () => {
     store = createStore({ ...buildInitialState(chess), inCheck: true, gameOver: 'checkmate' });
     makeBranding().syncNow();
-    expect(bridge.brandSends).toEqual([renderCheckmateBrandingImage()]);
+    expect(bridge.brandSends).toEqual([renderCheckmateBrandingImage(12)]);
   });
 
   it('goes normal → check → normal, sending the banner and then the strip again', () => {
@@ -107,7 +107,7 @@ describe('createBranding', () => {
     branding.syncNow();
     store.dispatch({ type: 'REFRESH', ...chess.getStateSnapshot(), inCheck: false });
     branding.syncNow();
-    expect(bridge.brandSends).toEqual([renderBlankBrandingImage(), renderCheckBrandingImage(), renderBlankBrandingImage()]);
+    expect(bridge.brandSends).toEqual([renderBlankBrandingImage(), renderCheckBrandingImage(12), renderBlankBrandingImage()]);
   });
 
   it('a capture re-sends the strip with the captured piece drawn', () => {
@@ -119,7 +119,23 @@ describe('createBranding', () => {
     // White has taken one black pawn. The signature argument only keys the cache.
     const { white, black } = getCapturedCounts(store.getState());
     expect(black).toEqual({ q: 0, r: 0, b: 0, n: 0, p: 1 });
-    expect(bridge.brandSends).toEqual([renderBlankBrandingImage(), renderCapturedBrandingImage(black, white, 'expected')]);
+    expect(bridge.brandSends).toEqual([renderBlankBrandingImage(), renderCapturedBrandingImage(black, white, 'expected', 12)]);
+  });
+
+  it.each([
+    ['the captured pieces', {}, (drop: 4 | 12) => renderCapturedBrandingImage({ p: 1 }, {}, 'one pawn', drop)],
+    ['CHECK!', { inCheck: true }, renderCheckBrandingImage],
+    ['CHECKMATE!', { inCheck: true, gameOver: 'checkmate' }, renderCheckmateBrandingImage],
+  ])('a board with the strip content at another height re-sends %s, without being forced to', (_name, changes, render) => {
+    chess.loadFen('rnbqkbnr/ppp1pppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+    const state = { ...buildInitialState(chess), ...changes, boardSize: 'large' as const };
+    store = createStore(state);
+    const branding = makeBranding();
+    branding.syncNow();
+    store.dispatch({ type: 'RESTORE_STATE', state: { ...state, showBoardMarkers: false } });
+    branding.syncNow();
+    branding.syncNow();
+    expect(bridge.brandSends).toEqual([render(12), render(4)]);
   });
 
   it('cancel() prevents a pending debounced sync from firing', async () => {

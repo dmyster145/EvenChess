@@ -1,5 +1,6 @@
 /**
- * Board renderer — renders the chess board as two stacked 224x112 images, whatever its grid.
+ * Board renderer — renders the chess board as two stacked images (224x112 and 224x116), whatever its
+ * grid.
  * Base board cached (rebuilt on FEN change); highlight-based dirty tracking.
  */
 
@@ -13,7 +14,8 @@ import {
   CONTAINER_NAME_IMAGE_TOP,
   CONTAINER_NAME_IMAGE_BOTTOM,
   IMAGE_WIDTH,
-  IMAGE_HEIGHT,
+  IMAGE_TOP_HEIGHT,
+  IMAGE_BOTTOM_HEIGHT,
 } from './composer';
 import { PIECE_SILHOUETTES, PIECE_SIZE } from './pieces';
 import {
@@ -26,10 +28,11 @@ import { squareToDisplayCoords, rankToDisplayRank } from '../chess/square-utils'
 import { encodePixelsToPng } from './png-encode';
 
 const BUF_W = IMAGE_WIDTH;
-const BUF_H = IMAGE_HEIGHT * 2;
-const HALF_PIXELS = BUF_W * IMAGE_HEIGHT;
+const BUF_H = IMAGE_TOP_HEIGHT + IMAGE_BOTTOM_HEIGHT;
 /** The two images meet here, between display rows 3 and 4 of every grid. */
-const SPLIT_Y = IMAGE_HEIGHT;
+const SPLIT_Y = IMAGE_TOP_HEIGHT;
+/** Where the bottom image starts in a board buffer. It has a few more rows than the top one. */
+const TOP_PIXELS = BUF_W * SPLIT_Y;
 
 /** The three boards: the large one fills the space of its labels with bigger squares without them. */
 export type BoardGrid = 'small' | 'largeMarked' | 'largePlain';
@@ -62,21 +65,24 @@ function makeLayout(
   { cell, gridX, pieceX, pieceY, labels }: Pick<GridLayout, 'cell' | 'gridX' | 'pieceX' | 'pieceY' | 'labels'>,
 ): GridLayout {
   const gridY = SPLIT_Y - 4 * cell;
+  const size = cell * 8;
+  // The border runs just outside the squares, or over their outermost pixels if they fill the width.
+  const outside = size < BUF_W ? 1 : 0;
   return {
     cell, gridX, gridY, pieceX, pieceY, labels,
-    borderL: Math.max(0, gridX - 1),
-    borderR: Math.min(BUF_W - 1, gridX + cell * 8),
-    borderT: Math.max(0, gridY - 1),
-    borderB: Math.min(BUF_H - 1, gridY + cell * 8),
+    borderL: gridX - outside,
+    borderR: gridX + size - 1 + outside,
+    borderT: gridY - outside,
+    borderB: gridY + size - 1 + outside,
   };
 }
 
 const LAYOUTS: Record<BoardGrid, GridLayout> = {
   // Squares from (23, 28) to (190, 195)
   small: makeLayout({ cell: 21, gridX: 23, pieceX: 1, pieceY: 1, labels: { x: 12, y: 202 } }),
-  // Squares from (12, 12) to (211, 211)
-  largeMarked: makeLayout({ cell: 25, gridX: 12, pieceX: 3, pieceY: 4, labels: { x: 0, y: 214 } }),
-  // Squares fill both images; the border is drawn over their outermost pixels
+  // Squares from (14, 8) to (221, 215)
+  largeMarked: makeLayout({ cell: 26, gridX: 14, pieceX: 4, pieceY: 4, labels: { x: 1, y: 220 } }),
+  // Squares from (0, 0) to (223, 223); the border is drawn over their outermost pixels
   largePlain: makeLayout({ cell: 28, gridX: 0, pieceX: 5, pieceY: 5, labels: null }),
 };
 
@@ -89,20 +95,20 @@ function rankToHalf(rank: number, g: GridLayout): 'top' | 'bottom' {
 }
 
 const BMP_ROW_STRIDE = getBmpRowStride(IMAGE_WIDTH);
-const BMP_FILE_SIZE = getBmpFileSize(IMAGE_WIDTH, IMAGE_HEIGHT);
 
-function initBmpBuffer(): Uint8Array {
-  const data = new Uint8Array(BMP_FILE_SIZE);
-  writeMonoBmpHeader(data, IMAGE_WIDTH, IMAGE_HEIGHT, 0xffffff);
+function initBmpBuffer(height: number): Uint8Array {
+  const data = new Uint8Array(getBmpFileSize(IMAGE_WIDTH, height));
+  writeMonoBmpHeader(data, IMAGE_WIDTH, height, 0xffffff);
   return data;
 }
 
-/** BMP encodes pixels bottom-up; this writes pixel data into preallocated buffer. */
+/** BMP encodes pixels bottom-up; this writes one image's pixels into its preallocated buffer. */
 function encodeBmpPixels(bmpBuffer: Uint8Array, pixels: Uint8Array): void {
   bmpBuffer.fill(0, BMP_HEADER_SIZE);
 
-  for (let y = 0; y < IMAGE_HEIGHT; y++) {
-    const srcRow = IMAGE_HEIGHT - 1 - y;
+  const height = pixels.length / IMAGE_WIDTH;
+  for (let y = 0; y < height; y++) {
+    const srcRow = height - 1 - y;
     const dstOffset = BMP_HEADER_SIZE + y * BMP_ROW_STRIDE;
     for (let x = 0; x < IMAGE_WIDTH; x++) {
       if (pixels[srcRow * IMAGE_WIDTH + x]) {
@@ -148,13 +154,13 @@ function refreshDirtyHalvesFromBase(
   g: GridLayout,
 ): void {
   if (topDirty) {
-    workPixels.subarray(0, HALF_PIXELS).set(basePixels.subarray(0, HALF_PIXELS));
+    workPixels.subarray(0, TOP_PIXELS).set(basePixels.subarray(0, TOP_PIXELS));
     for (const hl of highlights) {
       if (rankToHalf(hl.rank, g) === 'top') highlightCell(workPixels, hl.file, hl.rank, hl.style, g);
     }
   }
   if (bottomDirty) {
-    workPixels.subarray(HALF_PIXELS).set(basePixels.subarray(HALF_PIXELS));
+    workPixels.subarray(TOP_PIXELS).set(basePixels.subarray(TOP_PIXELS));
     for (const hl of highlights) {
       if (rankToHalf(hl.rank, g) === 'bottom') highlightCell(workPixels, hl.file, hl.rank, hl.style, g);
     }
@@ -179,8 +185,8 @@ export class BoardRenderer {
   private lastViewColor: 'w' | 'b' = 'w';
   private prevHighlightKeys = new Set<string>();
   private currentHighlightKeys = new Set<string>();
-  private cachedTopBmp: Uint8Array = initBmpBuffer();
-  private cachedBottomBmp: Uint8Array = initBmpBuffer();
+  private cachedTopBmp: Uint8Array = initBmpBuffer(IMAGE_TOP_HEIGHT);
+  private cachedBottomBmp: Uint8Array = initBmpBuffer(IMAGE_BOTTOM_HEIGHT);
   private drillBasePixels: Uint8Array | null = null;
 
   constructor(grid: BoardGrid) {
@@ -210,8 +216,8 @@ export class BoardRenderer {
         baseTopDirty = true;
         baseBottomDirty = true;
       } else if (fenChanged) {
-        baseTopDirty = buffersDiffer(this.prevBasePixels, this.basePixels, 0, HALF_PIXELS);
-        baseBottomDirty = buffersDiffer(this.prevBasePixels, this.basePixels, HALF_PIXELS, BUF_W * BUF_H);
+        baseTopDirty = buffersDiffer(this.prevBasePixels, this.basePixels, 0, TOP_PIXELS);
+        baseBottomDirty = buffersDiffer(this.prevBasePixels, this.basePixels, TOP_PIXELS, BUF_W * BUF_H);
       }
     }
 
@@ -236,11 +242,11 @@ export class BoardRenderer {
 
       const dirty: ImageRawDataUpdate[] = [];
       if (topDirty) {
-        encodeBmpPixels(this.cachedTopBmp, this.workPixels.subarray(0, HALF_PIXELS));
+        encodeBmpPixels(this.cachedTopBmp, this.workPixels.subarray(0, TOP_PIXELS));
         dirty.push(new ImageRawDataUpdate({ containerID: CONTAINER_ID_IMAGE_TOP, containerName: CONTAINER_NAME_IMAGE_TOP, imageData: this.cachedTopBmp.slice() }));
       }
       if (bottomDirty) {
-        encodeBmpPixels(this.cachedBottomBmp, this.workPixels.subarray(HALF_PIXELS));
+        encodeBmpPixels(this.cachedBottomBmp, this.workPixels.subarray(TOP_PIXELS));
         dirty.push(new ImageRawDataUpdate({ containerID: CONTAINER_ID_IMAGE_BOTTOM, containerName: CONTAINER_NAME_IMAGE_BOTTOM, imageData: this.cachedBottomBmp.slice() }));
       }
       return dirty;
@@ -258,11 +264,11 @@ export class BoardRenderer {
 
     const dirty: ImageRawDataUpdate[] = [];
     if (topDirty) {
-      encodeBmpPixels(this.cachedTopBmp, this.workPixels.subarray(0, HALF_PIXELS));
+      encodeBmpPixels(this.cachedTopBmp, this.workPixels.subarray(0, TOP_PIXELS));
       dirty.push(new ImageRawDataUpdate({ containerID: CONTAINER_ID_IMAGE_TOP, containerName: CONTAINER_NAME_IMAGE_TOP, imageData: this.cachedTopBmp.slice() }));
     }
     if (bottomDirty) {
-      encodeBmpPixels(this.cachedBottomBmp, this.workPixels.subarray(HALF_PIXELS));
+      encodeBmpPixels(this.cachedBottomBmp, this.workPixels.subarray(TOP_PIXELS));
       dirty.push(new ImageRawDataUpdate({ containerID: CONTAINER_ID_IMAGE_BOTTOM, containerName: CONTAINER_NAME_IMAGE_BOTTOM, imageData: this.cachedBottomBmp.slice() }));
     }
     return dirty;
@@ -270,8 +276,8 @@ export class BoardRenderer {
 
   /**
    * Debug-only: the fully composed board pixel buffer (base + highlights) for the
-   * current state, exactly as encoded for the glasses. Width = IMAGE_WIDTH, height =
-   * IMAGE_HEIGHT*2 (top half rows 0..H-1, bottom half rows H..2H-1). Values are 0/1.
+   * current state, exactly as encoded for the glasses. The top image's rows come first,
+   * then the bottom image's. Values are 0/1.
    */
   snapshotPixels(state: GameState, chess: ChessService): { pixels: Uint8Array; width: number; height: number } {
     this.renderFull(state, chess);
@@ -282,8 +288,8 @@ export class BoardRenderer {
     // Used for startup / mode transitions. Reset dirty-tracking state so both halves are regenerated deterministically.
     // forceBothHalves=true ensures both halves are always returned regardless of whether base pixels or highlights
     // differ from the previous render (e.g. same FEN called twice in startup re-render path).
-    this.cachedTopBmp = initBmpBuffer();
-    this.cachedBottomBmp = initBmpBuffer();
+    this.cachedTopBmp = initBmpBuffer(IMAGE_TOP_HEIGHT);
+    this.cachedBottomBmp = initBmpBuffer(IMAGE_BOTTOM_HEIGHT);
     this.prevHighlightKeys.clear();
     this.currentHighlightKeys.clear();
     this.lastFen = '';
@@ -316,8 +322,8 @@ export class BoardRenderer {
         baseTopDirty = true;
         baseBottomDirty = true;
       } else if (fenChanged) {
-        baseTopDirty = buffersDiffer(this.prevBasePixels, this.basePixels, 0, HALF_PIXELS);
-        baseBottomDirty = buffersDiffer(this.prevBasePixels, this.basePixels, HALF_PIXELS, BUF_W * BUF_H);
+        baseTopDirty = buffersDiffer(this.prevBasePixels, this.basePixels, 0, TOP_PIXELS);
+        baseBottomDirty = buffersDiffer(this.prevBasePixels, this.basePixels, TOP_PIXELS, BUF_W * BUF_H);
       }
     }
 
@@ -337,12 +343,12 @@ export class BoardRenderer {
       this.prevHighlightKeys = this.currentHighlightKeys;
       this.currentHighlightKeys = tmp;
 
-      const topPixels = this.workPixels.subarray(0, HALF_PIXELS);
-      const bottomPixels = this.workPixels.subarray(HALF_PIXELS);
+      const topPixels = this.workPixels.subarray(0, TOP_PIXELS);
+      const bottomPixels = this.workPixels.subarray(TOP_PIXELS);
       // Encodes run one at a time in png-encode's queue.
       const [topPng, bottomPng] = await Promise.all([
-        topDirty ? encodePixelsToPng(topPixels, IMAGE_WIDTH, IMAGE_HEIGHT) : Promise.resolve(new Uint8Array(0)),
-        bottomDirty ? encodePixelsToPng(bottomPixels, IMAGE_WIDTH, IMAGE_HEIGHT) : Promise.resolve(new Uint8Array(0)),
+        topDirty ? encodePixelsToPng(topPixels, IMAGE_WIDTH, IMAGE_TOP_HEIGHT) : Promise.resolve(new Uint8Array(0)),
+        bottomDirty ? encodePixelsToPng(bottomPixels, IMAGE_WIDTH, IMAGE_BOTTOM_HEIGHT) : Promise.resolve(new Uint8Array(0)),
       ]);
       if ((topDirty && topPng.length === 0) || (bottomDirty && bottomPng.length === 0)) {
         return this.render(state, chess, true);
@@ -366,10 +372,10 @@ export class BoardRenderer {
     // FEN/marker changes may dirty both halves.
     const [topPng, bottomPng] = await Promise.all([
       topDirty
-        ? encodePixelsToPng(this.workPixels.subarray(0, HALF_PIXELS), IMAGE_WIDTH, IMAGE_HEIGHT)
+        ? encodePixelsToPng(this.workPixels.subarray(0, TOP_PIXELS), IMAGE_WIDTH, IMAGE_TOP_HEIGHT)
         : Promise.resolve(new Uint8Array(0)),
       bottomDirty
-        ? encodePixelsToPng(this.workPixels.subarray(HALF_PIXELS), IMAGE_WIDTH, IMAGE_HEIGHT)
+        ? encodePixelsToPng(this.workPixels.subarray(TOP_PIXELS), IMAGE_WIDTH, IMAGE_BOTTOM_HEIGHT)
         : Promise.resolve(new Uint8Array(0)),
     ]);
     if ((topDirty && topPng.length === 0) || (bottomDirty && bottomPng.length === 0)) return this.render(state, chess, true);
@@ -411,8 +417,8 @@ export class BoardRenderer {
 
   /** Encode both halves of a full-board buffer as BMP updates. */
   private encodeBothHalvesBmp(pixels: Uint8Array): ImageRawDataUpdate[] {
-    encodeBmpPixels(this.cachedTopBmp, pixels.subarray(0, HALF_PIXELS));
-    encodeBmpPixels(this.cachedBottomBmp, pixels.subarray(HALF_PIXELS));
+    encodeBmpPixels(this.cachedTopBmp, pixels.subarray(0, TOP_PIXELS));
+    encodeBmpPixels(this.cachedBottomBmp, pixels.subarray(TOP_PIXELS));
     return [
       new ImageRawDataUpdate({ containerID: CONTAINER_ID_IMAGE_TOP, containerName: CONTAINER_NAME_IMAGE_TOP, imageData: this.cachedTopBmp.slice() }),
       new ImageRawDataUpdate({ containerID: CONTAINER_ID_IMAGE_BOTTOM, containerName: CONTAINER_NAME_IMAGE_BOTTOM, imageData: this.cachedBottomBmp.slice() }),

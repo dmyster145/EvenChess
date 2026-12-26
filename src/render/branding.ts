@@ -1,7 +1,8 @@
 /**
  * The strip image above the board: the captured-pieces strip, or a CHECK!/CHECKMATE! banner, or
- * blank. All are 1-bit BMPs; the two banners are also pre-encoded as PNG at startup
- * (preloadBrandingImages) and use the PNG once it is ready.
+ * blank. How low the content sits depends on the board below (STRIP_DROP). All are 1-bit BMPs; the
+ * two banners are also pre-encoded as PNG at startup (preloadBrandingImages), one for each height,
+ * and use the PNG once it is ready.
  */
 
 import { ImageRawDataUpdate } from '@evenrealities/even_hub_sdk';
@@ -11,6 +12,7 @@ import {
   BRAND_WIDTH,
   BRAND_HEIGHT,
 } from './composer';
+import type { BoardGrid } from './boardimage';
 import { PIECE_SILHOUETTES, PIECE_SIZE } from './pieces';
 import {
   BMP_HEADER_SIZE,
@@ -20,6 +22,14 @@ import {
   writeMonoBmpHeader,
 } from './bmp-constants';
 import { encodePackedPixelsToPng } from './png-encode';
+
+/**
+ * How many pixels below the middle of the strip its content is drawn. The strip's container never
+ * moves, so this is what keeps the content close to each board, whose top edges differ. 12 is the
+ * most that fits: the pieces then end on the strip's last row.
+ */
+export const STRIP_DROP = { small: 12, largeMarked: 12, largePlain: 4 } as const satisfies Record<BoardGrid, number>;
+export type StripDrop = (typeof STRIP_DROP)[BoardGrid];
 
 function setPixel(pixels: Uint8Array, x: number, y: number, on: number): void {
   if (x < 0 || x >= BRAND_WIDTH || y < 0 || y >= BRAND_HEIGHT) return;
@@ -362,12 +372,12 @@ function hasAnyCapture(counts: Record<string, number>): boolean {
   return CAPTURE_ORDER.some((t) => (counts[t] ?? 0) > 0);
 }
 
-function makeCapturedPixels(black: Record<string, number>, white: Record<string, number>): Uint8Array {
+function makeCapturedPixels(black: Record<string, number>, white: Record<string, number>, drop: StripDrop): Uint8Array {
   // Branding disabled: nothing captured → blank strip (no "CHESS" mark).
   if (!hasAnyCapture(black) && !hasAnyCapture(white)) return makeBlankPixels();
   const rowBytes = getBmpRowBytes(BRAND_WIDTH);
   const pixels = new Uint8Array(rowBytes * BRAND_HEIGHT);
-  const y = Math.floor((BRAND_HEIGHT - PIECE_SIZE) / 2);
+  const y = Math.floor((BRAND_HEIGHT - PIECE_SIZE) / 2) + drop;
   const textY = y + Math.floor((PIECE_SIZE - 7) / 2);
   for (const op of layoutCapturedStrip(white, black)) {
     if (op.kind === 'piece') {
@@ -405,14 +415,16 @@ function makeBlankPixels(): Uint8Array {
   return new Uint8Array(Math.ceil(BRAND_WIDTH / 8) * BRAND_HEIGHT);
 }
 
-function makeStatusPixels(text: string): Uint8Array {
+type Banner = 'CHECK!' | 'CHECKMATE!';
+
+function makeStatusPixels(text: Banner, drop: StripDrop): Uint8Array {
   const rowBytes = getBmpRowBytes(BRAND_WIDTH);
   const pixels = new Uint8Array(rowBytes * BRAND_HEIGHT);
   let totalWidth = 0;
   for (let i = 0; i < text.length; i++) totalWidth += BRAND_CHAR_W + 2;
   if (text.length > 0) totalWidth -= 2;
   let xPos = Math.floor((BRAND_WIDTH - totalWidth) / 2);
-  const yPos = Math.floor((BRAND_HEIGHT - 16) / 2);
+  const yPos = Math.floor((BRAND_HEIGHT - 16) / 2) + drop;
   for (const ch of text) xPos += drawBrandChar(pixels, xPos, yPos, ch);
   return pixels;
 }
@@ -424,8 +436,9 @@ function makeBrandingUpdate(imageData: Uint8Array | number[]): ImageRawDataUpdat
 // ── Caches ────────────────────────────────────────────────────────────────
 
 let cachedBlankBrandImage: ImageRawDataUpdate | null = null;
-let cachedCheckBrandImage: ImageRawDataUpdate | null = null;
-let cachedCheckmateBrandImage: ImageRawDataUpdate | null = null;
+/** One picture per banner and height, keyed by bannerKey(). */
+const cachedBanners = new Map<string, ImageRawDataUpdate>();
+const bannerKey = (text: Banner, drop: StripDrop): string => `${text}${drop}`;
 
 // ── Sync BMP render (fallback) ────────────────────────────────────────────
 
@@ -435,31 +448,39 @@ export function renderBlankBrandingImage(): ImageRawDataUpdate {
   return cachedBlankBrandImage;
 }
 
-let cachedCapturedSig: string | null = null;
+let cachedCapturedKey: string | null = null;
 let cachedCapturedImage: ImageRawDataUpdate | null = null;
 
-/** Captured-pieces strip (normal mode). `sig` lets the caller skip re-encode when unchanged. */
+/** Captured-pieces strip (normal mode). `sig` stands for the counts: same `sig` and `drop`, no re-encode. */
 export function renderCapturedBrandingImage(
   black: Record<string, number>,
   white: Record<string, number>,
   sig: string,
+  drop: StripDrop,
 ): ImageRawDataUpdate {
-  if (cachedCapturedImage && cachedCapturedSig === sig) return cachedCapturedImage;
-  cachedCapturedSig = sig;
-  cachedCapturedImage = makeBrandingUpdate(Array.from(create1BitBmp(makeCapturedPixels(black, white))));
+  const key = `${drop}|${sig}`;
+  if (cachedCapturedImage && cachedCapturedKey === key) return cachedCapturedImage;
+  cachedCapturedKey = key;
+  cachedCapturedImage = makeBrandingUpdate(Array.from(create1BitBmp(makeCapturedPixels(black, white, drop))));
   return cachedCapturedImage;
 }
 
-export function renderCheckBrandingImage(): ImageRawDataUpdate {
-  if (cachedCheckBrandImage) return cachedCheckBrandImage;
-  cachedCheckBrandImage = makeBrandingUpdate(Array.from(create1BitBmp(makeStatusPixels('CHECK!'))));
-  return cachedCheckBrandImage;
+function renderBanner(text: Banner, drop: StripDrop): ImageRawDataUpdate {
+  const key = bannerKey(text, drop);
+  let image = cachedBanners.get(key);
+  if (!image) {
+    image = makeBrandingUpdate(Array.from(create1BitBmp(makeStatusPixels(text, drop))));
+    cachedBanners.set(key, image);
+  }
+  return image;
 }
 
-export function renderCheckmateBrandingImage(): ImageRawDataUpdate {
-  if (cachedCheckmateBrandImage) return cachedCheckmateBrandImage;
-  cachedCheckmateBrandImage = makeBrandingUpdate(Array.from(create1BitBmp(makeStatusPixels('CHECKMATE!'))));
-  return cachedCheckmateBrandImage;
+export function renderCheckBrandingImage(drop: StripDrop): ImageRawDataUpdate {
+  return renderBanner('CHECK!', drop);
+}
+
+export function renderCheckmateBrandingImage(drop: StripDrop): ImageRawDataUpdate {
+  return renderBanner('CHECKMATE!', drop);
 }
 
 // ── PNG preload ───────────────────────────────────────────────────────────
@@ -467,8 +488,9 @@ export function renderCheckmateBrandingImage(): ImageRawDataUpdate {
 let preloadPromise: Promise<void> | null = null;
 
 /**
- * Pre-encode the CHECK!/CHECKMATE! banners as PNG and replace their BMP caches. Idempotent;
- * keeps the BMP fallbacks if PNG encoding is unavailable.
+ * Pre-encode the CHECK!/CHECKMATE! banners as PNG, at every height a board can ask for, and replace
+ * their BMP caches, so a check or a change of board never waits for an encode. Idempotent; keeps the
+ * BMP fallbacks if PNG encoding is unavailable.
  *
  * The blank strip is deliberately NOT PNG-encoded: an all-blank image comes out of the encoder as
  * a 1-bit PNG, which renders solid green on G2 firmware (see png-encode.ts). It stays a BMP.
@@ -476,12 +498,11 @@ let preloadPromise: Promise<void> | null = null;
 export function preloadBrandingImages(): Promise<void> {
   if (!preloadPromise) {
     preloadPromise = (async () => {
-      const [checkPng, checkmatePng] = await Promise.all([
-        encodePackedPixelsToPng(makeStatusPixels('CHECK!'), BRAND_WIDTH, BRAND_HEIGHT),
-        encodePackedPixelsToPng(makeStatusPixels('CHECKMATE!'), BRAND_WIDTH, BRAND_HEIGHT),
-      ]);
-      if (checkPng.length > 0) cachedCheckBrandImage = makeBrandingUpdate(checkPng);
-      if (checkmatePng.length > 0) cachedCheckmateBrandImage = makeBrandingUpdate(checkmatePng);
+      const drops = [...new Set(Object.values(STRIP_DROP))];
+      await Promise.all((['CHECK!', 'CHECKMATE!'] as const).flatMap((text) => drops.map(async (drop) => {
+        const png = await encodePackedPixelsToPng(makeStatusPixels(text, drop), BRAND_WIDTH, BRAND_HEIGHT);
+        if (png.length > 0) cachedBanners.set(bannerKey(text, drop), makeBrandingUpdate(png));
+      })));
     })();
   }
   return preloadPromise;

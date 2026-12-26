@@ -54,14 +54,14 @@ describe('render/composer — container placement', () => {
   const atRight = {
     [CONTAINER_ID_TEXT]: { x: 0, y: 8, width: 344, height: 280 },
     [CONTAINER_ID_IMAGE_TOP]: { x: 352, y: 44, width: 224, height: 112 },
-    [CONTAINER_ID_IMAGE_BOTTOM]: { x: 352, y: 156, width: 224, height: 112 },
+    [CONTAINER_ID_IMAGE_BOTTOM]: { x: 352, y: 156, width: 224, height: 116 },
     [CONTAINER_ID_BRAND]: { x: 364, y: 4, width: 200, height: 40 },
   };
   // Centred would be x=176, but the HUD needs 220px of text, so the board starts at x=228.
   const atCenter = {
     [CONTAINER_ID_TEXT]: { x: 0, y: 8, width: 220, height: 280 },
     [CONTAINER_ID_IMAGE_TOP]: { x: 228, y: 44, width: 224, height: 112 },
-    [CONTAINER_ID_IMAGE_BOTTOM]: { x: 228, y: 156, width: 224, height: 112 },
+    [CONTAINER_ID_IMAGE_BOTTOM]: { x: 228, y: 156, width: 224, height: 116 },
     [CONTAINER_ID_BRAND]: { x: 240, y: 4, width: 200, height: 40 },
   };
 

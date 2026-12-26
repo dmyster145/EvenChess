@@ -1,7 +1,8 @@
 /**
  * All three boards (small, large with markers, large without) share the same image containers, so
  * changing the size or the markers must never rebuild the page, and whatever was being drawn or sent
- * at that moment must not end up over the new board. These
+ * at that moment must not end up over the new board. The strip above the board (captured pieces or
+ * CHECK!) has its content at another height for each board, so it must follow every change too. These
  * tests run the whole app (initApp with the real store, side effects, flush, composer, renderer and
  * bridge) on fake glasses that remember the containers of their page and note every image that
  * doesn't fit.
@@ -28,7 +29,7 @@ import { ChessService } from '../../src/chess/chessservice';
 const TOP = 3;
 const BOTTOM = 4;
 const STRIP = 5;
-const CONTAINERS: Record<number, string> = { [TOP]: '224x112', [BOTTOM]: '224x112', [STRIP]: '200x40' };
+const CONTAINERS: Record<number, string> = { [TOP]: '224x112', [BOTTOM]: '224x116', [STRIP]: '200x40' };
 
 type Settings = { boardSize: 'small' | 'large'; showBoardMarkers: boolean };
 const SETTINGS: Record<BoardGrid | 'smallPlain', Settings> = {
@@ -67,10 +68,31 @@ function decode(data: Uint8Array): Picture {
 
 /** Which grid an image shows, from its outer border line: each grid has it in another row. */
 function gridOf(id: number, { pixels }: Picture): BoardGrid {
-  const lit = (row: number) => pixels.slice(row * 224, (row + 1) * 224).includes('1');
-  const [plain, marked] = id === TOP ? [0, 11] : [111, 100];
-  return lit(plain) ? 'largePlain' : lit(marked) ? 'largeMarked' : 'small';
+  const line = (row: number, from: number, to: number) => !pixels.slice(row * 224 + from, row * 224 + to + 1).includes('0');
+  const [plain, marked] = id === TOP ? [0, 7] : [111, 104];
+  return line(plain, 0, 223) ? 'largePlain' : line(marked, 13, 222) ? 'largeMarked' : 'small';
 }
+
+const CAPTURES = 'rnbqkbnr/ppp2ppp/8/8/8/8/PP3PPP/R1BQKBNR w KQkq - 0 8';
+const MORE_CAPTURES = 'rnbqkbnr/ppp2ppp/8/8/8/8/PP3PPP/R2QKBNR w KQkq - 0 8';
+const CHECK = 'rnb1kbnr/ppp2ppp/8/8/7q/8/PP4PP/RNBQKBNR w KQkq - 0 8';
+const CHECKMATE = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
+
+/** What a strip image shows and on which of its 40 rows, such as 'pieces 22-39'. */
+function stripOf({ pixels }: Picture): string {
+  const lit = [...pixels].flatMap((p, i) => (p === '1' ? [[i % 200, Math.floor(i / 200)] as const] : []));
+  if (lit.length === 0) return 'blank';
+  const [columns, rows] = [lit.map(([x]) => x), lit.map(([, y]) => y)];
+  const [from, to] = [Math.min(...rows), Math.max(...rows)];
+  // Pieces are 18 rows high and letters 15; CHECK! is 80 pixels wide and CHECKMATE! 136.
+  const wide = Math.max(...columns) - Math.min(...columns) > 100;
+  const name = to - from === 17 ? 'pieces' : wide ? 'CHECKMATE!' : 'CHECK!';
+  return `${name} ${from}-${to}`;
+}
+const PIECES: Record<Board, string> = {
+  small: 'pieces 22-39', smallPlain: 'pieces 22-39', largeMarked: 'pieces 22-39', largePlain: 'pieces 14-31',
+};
+const LETTERS: Record<Board, string> = { small: '24-38', smallPlain: '24-38', largeMarked: '24-38', largePlain: '16-30' };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -83,6 +105,12 @@ class FakeGlasses {
   misfits: string[] = [];
   /** Page and board image calls in the order they started, such as 'page' and 'top small'. */
   calls: string[] = [];
+  /** What each strip image shows, in the order the calls started. */
+  strips: string[] = [];
+  /** Strip images whose sending began when another board, with its strip content elsewhere, was already set. */
+  lateStrips: string[] = [];
+  /** When the image being sent is done. */
+  imageDoneAt = 0;
   imageMs = 5;
   pageMs = 5;
   /** How many of the next image sends fail. */
@@ -111,6 +139,13 @@ class FakeGlasses {
       const id = update.containerID!;
       const picture = decode(Uint8Array.from(update.imageData as Uint8Array | number[]));
       if (id !== STRIP) this.calls.push(`${id === TOP ? 'top' : 'bottom'} ${gridOf(id, picture)}`);
+      else {
+        const strip = stripOf(picture);
+        this.strips.push(strip);
+        const [pieces, letters] = [PIECES[boardSet()], LETTERS[boardSet()]];
+        if (strip !== 'blank' && strip !== pieces && !strip.endsWith(`! ${letters}`)) this.lateStrips.push(strip);
+      }
+      this.imageDoneAt = Date.now() + this.imageMs;
       await sleep(this.imageMs);
       if (this.imageFailures > 0) {
         this.imageFailures--;
@@ -171,12 +206,19 @@ const appState = () => (JSON.parse(host.__getStateSnapshot()) as { evenchess: Ba
 const restore = (changes: Partial<BackgroundSnapshot>) =>
   host.__restoreState(JSON.stringify({ evenchess: { ...appState(), ...changes } }));
 
+/** The board the settings ask for right now. */
+function boardSet(): Board {
+  const { boardSize, showBoardMarkers } = appState();
+  return boardSize === 'small' ? (showBoardMarkers ? 'small' : 'smallPlain') : showBoardMarkers ? 'largeMarked' : 'largePlain';
+}
+
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 /** Long enough for every queued call and timeout to finish. */
 const settle = () => wait(60_000);
 
 /** Load the app as a fresh WebView would, without waiting for the glasses. */
-async function launch(board: Board, alignment = 'right'): Promise<void> {
+async function launch(board: Board, alignment = 'right', fen = CAPTURES): Promise<void> {
+  glasses.storage.set('evenchess-save', JSON.stringify({ fen, history: ['e4'], playerColor: 'w' }));
   glasses.storage.set('evenchess-board-size', SETTINGS[board].boardSize);
   glasses.storage.set('evenchess-board-markers', SETTINGS[board].showBoardMarkers ? '1' : '0');
   glasses.storage.set('evenchess-board-alignment', alignment);
@@ -185,11 +227,12 @@ async function launch(board: Board, alignment = 'right'): Promise<void> {
   void initApp({ restore: async () => {} } as unknown as Parameters<typeof initApp>[0]);
 }
 
-async function start(board: Board = 'small', alignment?: string): Promise<void> {
-  await launch(board, alignment);
+async function start(board: Board = 'small', alignment?: string, fen?: string): Promise<void> {
+  await launch(board, alignment, fen);
   await settle();
   expectBoard(board);
   glasses.calls = [];
+  glasses.strips = [];
 }
 
 // --- Gestures, far enough apart that the input filters let each one through ---
@@ -212,9 +255,10 @@ async function openDisplayOptions(row: number): Promise<void> {
   await next(row);
 }
 
-/** The glasses show the current game on this board, pixel for pixel, and every image fitted. */
+/** The glasses show the current game on this board, pixel for pixel, with the strip to match, and every image fitted. */
 function expectBoard(board: Board): void {
   expect(glasses.misfits).toEqual([]);
+  expect(glasses.lateStrips).toEqual([]);
   const saved = appState();
   expect(saved).toMatchObject(SETTINGS[board]);
   expect(Object.fromEntries(glasses.page)).toEqual(CONTAINERS);
@@ -226,6 +270,8 @@ function expectBoard(board: Board): void {
   expect([gridOf(TOP, glasses.shown.get(TOP)!), gridOf(BOTTOM, glasses.shown.get(BOTTOM)!)]).toEqual([grid, grid]);
   const expected = new BoardRenderer(grid).snapshotPixels(state, chess).pixels.join('');
   expect(glasses.shown.get(TOP)!.pixels + glasses.shown.get(BOTTOM)!.pixels === expected, 'board drawn as the state says').toBe(true);
+  const strip = chess.isCheckmate() ? `CHECKMATE! ${LETTERS[board]}` : chess.isInCheck() ? `CHECK! ${LETTERS[board]}` : PIECES[board];
+  expect(stripOf(glasses.shown.get(STRIP)!)).toBe(strip);
 }
 
 beforeEach(() => {
@@ -354,6 +400,92 @@ describe.each(TOGGLES)('changing the %s in Display Options, %s to %s', (row, fro
   });
 });
 
+describe('the strip above the board', () => {
+  const boards = Object.keys(SETTINGS) as Board[];
+
+  it.each(boards)('%s, cold start: blank on the text page, then once at this board\'s height', async (board) => {
+    await launch(board);
+    await settle();
+    expect(glasses.strips).toEqual(['blank', PIECES[board]]);
+  });
+
+  it.each(boards)('%s, cold start in check', async (board) => {
+    await launch(board, 'right', CHECK);
+    await settle();
+    expectBoard(board);
+    expect(glasses.strips).toEqual(['blank', `CHECK! ${LETTERS[board]}`]);
+  });
+
+  describe.each(TOGGLES)('changing the %s, %s to %s', (row, from, to) => {
+    it('moves the captured pieces, once per change', async () => {
+      await start(from);
+      await openDisplayOptions(OPTION_ROW[row]);
+      expect(glasses.strips).toEqual([]);
+      await tap();
+      await tap();
+      expect(glasses.strips).toEqual([PIECES[to], PIECES[from]]);
+    });
+
+    it('moves CHECK!, and the pieces come back at the new height after it', async () => {
+      await start(from, 'right', CHECK);
+      await openDisplayOptions(OPTION_ROW[row]);
+      await tap();
+      expectBoard(to);
+      restore({ fen: CAPTURES });
+      await settle();
+      expectBoard(to);
+      expect(glasses.strips).toEqual([`CHECK! ${LETTERS[to]}`, PIECES[to]]);
+    });
+
+    it('with a restore, moves CHECKMATE!', async () => {
+      await start(from);
+      restore({ ...SETTINGS[to], fen: CHECKMATE });
+      await settle();
+      expectBoard(to);
+      expect(glasses.strips).toEqual([`CHECKMATE! ${LETTERS[to]}`]);
+    });
+
+    it('a strip on the wire when the setting changes is drawn over', async () => {
+      await start(from);
+      await openDisplayOptions(OPTION_ROW[row]);
+      restore({ fen: MORE_CAPTURES }); // back in idle, with another strip to send
+      await wait(60);
+      await openDisplayOptions(OPTION_ROW[row]);
+      await settle();
+      glasses.strips = [];
+      glasses.imageMs = 3000;
+      await tap(140); // the new strip is on the wire
+      await tap(140); // and already out of date
+      expect(glasses.strips).toEqual([PIECES[to]]);
+      await settle();
+      expectBoard(from);
+      expect(glasses.strips).toEqual([PIECES[to], PIECES[from]]);
+    });
+  });
+
+  // The two pairs whose strips differ.
+  it.each([
+    ['markers', 'largeMarked', 2],
+    ['markers', 'largeMarked', 3],
+    ['size', 'smallPlain', 2],
+    ['size', 'smallPlain', 3],
+  ] as const)('%s, from %s to largePlain and back just before image %i is through: no strip for the old board goes out next', async (row, from, image) => {
+    await start(from);
+    await openDisplayOptions(OPTION_ROW.position);
+    glasses.imageMs = 1500;
+    await tap(); // the top image is on the wire, the bottom one waits
+    await previous(OPTION_ROW.position - OPTION_ROW[row]);
+    await tap(140); // largePlain: its strip and top image wait too
+    for (let i = 1; i < image; i++) await wait(glasses.imageDoneAt - Date.now() + 1);
+    expect(glasses.calls.length + glasses.strips.length).toBe(image);
+    await wait(glasses.imageDoneAt - Date.now() - 20); // the next image goes out before the strip's debounce ends
+    await tap(140);
+    await settle();
+    expectBoard(from);
+    expect(glasses.strips.at(-1)).toBe(PIECES[from]);
+  });
+});
+
 describe('changing several display options in a row', () => {
   it.each([5, 1500])('size and markers, images taking %ims: every board on the way fits, the last one stays', async (imageMs) => {
     await start('small');
@@ -422,6 +554,7 @@ describe('background restore with other settings', () => {
     await settle();
     expectBoard(to);
     expect(glasses.calls).toEqual(both(gridName(to)));
+    expect(glasses.strips).toEqual([PIECES[to]]);
   });
 
   it.each(['smallPlain', 'largeMarked', 'largePlain'] as const)('a snapshot that arrives before the app is ready: %s', async (to) => {

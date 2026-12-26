@@ -45,10 +45,12 @@ const CONTAINER_NAME_INPUT = 'input';
 const BRAND_WIDTH = 200;
 const BRAND_HEIGHT = 40;
 
-// Size of each of the board's two stacked images, the same for every board. The SDK allows image
-// containers of 20–288 × 20–144.
+// Size of the board's two stacked images, the same for every board. They meet between two ranks; the
+// bottom one is taller to make room for the file letters. The SDK allows image containers of
+// 20–288 × 20–144.
 const IMAGE_WIDTH = 224;
-const IMAGE_HEIGHT = 112;
+const IMAGE_TOP_HEIGHT = 112;
+const IMAGE_BOTTOM_HEIGHT = 116;
 
 /** Top of the board images. */
 const BOARD_TOP_Y = 44;
@@ -221,7 +223,7 @@ function buildContainers(state: GameState): ContainerSet {
       xPosition: boardX,
       yPosition: boardTopY,
       width: IMAGE_WIDTH,
-      height: IMAGE_HEIGHT,
+      height: IMAGE_TOP_HEIGHT,
       containerID: CONTAINER_ID_IMAGE_TOP,
       containerName: CONTAINER_NAME_IMAGE_TOP,
     }),
@@ -230,9 +232,9 @@ function buildContainers(state: GameState): ContainerSet {
   imageObjects.push(
     new ImageContainerProperty({
       xPosition: boardX,
-      yPosition: boardTopY + IMAGE_HEIGHT,
+      yPosition: boardTopY + IMAGE_TOP_HEIGHT,
       width: IMAGE_WIDTH,
-      height: IMAGE_HEIGHT,
+      height: IMAGE_BOTTOM_HEIGHT,
       containerID: CONTAINER_ID_IMAGE_BOTTOM,
       containerName: CONTAINER_NAME_IMAGE_BOTTOM,
     }),
@@ -269,7 +271,8 @@ export {
   CONTAINER_NAME_IMAGE_BOTTOM,
   CONTAINER_NAME_BRAND,
   IMAGE_WIDTH,
-  IMAGE_HEIGHT,
+  IMAGE_TOP_HEIGHT,
+  IMAGE_BOTTOM_HEIGHT,
   BRAND_WIDTH,
   BRAND_HEIGHT,
   TEXT_Y,

@@ -3,15 +3,16 @@
  *
  * Replaces the v1 `pendingBrandingMode`/`lastQueuedBrandingMode`/`forceNextBrandingRefresh`/
  * `trySyncBrandingMode` machinery. The latest-wins bridge handles ordering and coalescing — this
- * module just decides which branding image (normal/check/checkmate) reflects the current state
- * and submits it. No fire-and-forget races with the board; both go through the same per-container
- * latest-wins slot.
+ * module just decides which branding image (normal/check/checkmate, at the height that suits the
+ * current board) reflects the current state and submits it. No fire-and-forget races with the
+ * board; both go through the same per-container latest-wins slot.
  */
 
 import type { Store } from '../state/store';
 import type { GameState } from '../state/contracts';
 import type { EvenHubBridge } from '../evenhub/bridge';
-import { renderCapturedBrandingImage, renderCheckBrandingImage, renderCheckmateBrandingImage } from '../render/branding';
+import { renderCapturedBrandingImage, renderCheckBrandingImage, renderCheckmateBrandingImage, STRIP_DROP } from '../render/branding';
+import { boardGridFor } from '../render/boardimage';
 import { CONTAINER_ID_BRAND, CONTAINER_NAME_BRAND } from '../render/composer';
 import { getCapturedCounts, CAPTURED_ORDER } from '../state/selectors';
 
@@ -28,7 +29,10 @@ export interface BrandingDeps {
 export interface BrandingController {
   /** Schedule a debounced sync. Idempotent. */
   schedule(): void;
-  /** Sync immediately without waiting for debounce. Used on layout upgrade and reinit. */
+  /**
+   * Sync immediately without waiting for debounce. Used on layout upgrade, reinit, and a change of
+   * the board's grid, where it also replaces a picture for the old board still waiting in the bridge.
+   */
   syncNow(): void;
   /** Force the next sync to send even if the desired mode matches the cache. Used after layout change. */
   forceNextRefresh(): void;
@@ -72,19 +76,21 @@ export function createBranding(deps: BrandingDeps): BrandingController {
     if (!deps.imageContainersActive()) return;
     const state = deps.store.getState();
     const mode = desiredBrandingMode(state);
+    // Each board has its content at another height, so the drop is part of every key.
+    const drop = STRIP_DROP[boardGridFor(state)];
 
     if (mode === 'checkmate') {
-      send('checkmate', renderCheckmateBrandingImage());
+      send(`checkmate:${drop}`, renderCheckmateBrandingImage(drop));
       return;
     }
     if (mode === 'check') {
-      send('check', renderCheckBrandingImage());
+      send(`check:${drop}`, renderCheckBrandingImage(drop));
       return;
     }
     // Normal: the strip shows captured pieces, so the cache key includes the material.
     const { white, black } = getCapturedCounts(state);
     const sig = capturedSignature(black, white);
-    send(`normal:${sig}`, renderCapturedBrandingImage(black, white, sig));
+    send(`normal:${drop}:${sig}`, renderCapturedBrandingImage(black, white, sig, drop));
   }
 
   function send(key: string, payload: ReturnType<typeof renderCheckBrandingImage>): void {

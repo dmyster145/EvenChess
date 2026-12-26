@@ -91,7 +91,7 @@ function setup(initial: Partial<GameState> = {}, chess = new ChessService()) {
       schedule: () => { log.push('branding.schedule'); },
       cancel: () => { log.push('branding.cancel'); },
       forceNextRefresh: () => { log.push('branding.forceNextRefresh'); },
-      syncNow: () => {},
+      syncNow: () => { log.push('branding.syncNow'); },
     },
     bulletTimer: { onStateChange: () => {} },
     autosave: {
@@ -237,15 +237,24 @@ describe('side-effects: settings persistence', () => {
     ['markers off on the large board', { boardSize: 'large' }, { showBoardMarkers: false }, 'largePlain'],
     ['markers on on the large board', { boardSize: 'large', showBoardMarkers: false }, { showBoardMarkers: true }, 'largeMarked'],
   ] as const)('%s: a renderer for the new grid and a full repaint, on the same page', (_name, from, change, grid) => {
-    const { sideEffects, rendererRef, count } = setup(from);
+    const { sideEffects, rendererRef, count, log } = setup(from);
     const before = { ...base, ...from };
     const oldRenderer = rendererRef.current;
     sideEffects.onStateChange({ ...before, ...change }, before);
-    expect(rendererRef.current).not.toBe(oldRenderer);
+    // Not .not.toBe(), which goes on to compare the pixel buffers one by one (seconds on a busy machine).
+    expect(rendererRef.current === oldRenderer).toBe(false);
     expect(rendererRef.current.grid).toBe(grid);
     expect(count('bridge.updatePage')).toBe(0);
     expect(count('flush.setForceFullRefresh')).toBe(1);
-    expect(count('branding.forceNextRefresh')).toBe(1);
+    // The strip follows at once, not after its debounce, and only when it is marked for redrawing.
+    expect(log.filter((e) => e.startsWith('branding.'))).toEqual(['branding.forceNextRefresh', 'branding.syncNow']);
+  });
+
+  it('a restore that has already swapped the renderer still moves the strip at once', () => {
+    const { sideEffects, rendererRef, log } = setup();
+    rendererRef.current = new BoardRenderer('largePlain');
+    sideEffects.onStateChange({ ...base, boardSize: 'large', showBoardMarkers: false }, base);
+    expect(log.filter((e) => e.startsWith('branding.'))).toEqual(['branding.syncNow']);
   });
 
   it('markers on the small board keep the renderer and its change tracking', () => {
@@ -255,6 +264,8 @@ describe('side-effects: settings persistence', () => {
     expect(rendererRef.current).toBe(oldRenderer);
     expect(count('flush.setForceFullRefresh')).toBe(0);
     expect(count('flush.schedule')).toBe(1);
+    expect(count('branding.syncNow')).toBe(0);
+    expect(count('branding.schedule')).toBe(1);
   });
 
   it('a board alignment change rebuilds the page once', () => {

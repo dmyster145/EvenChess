@@ -158,9 +158,10 @@ export async function initApp(theme: ThemeController): Promise<void> {
     // in early is replayed right here.
     const grid = boardGridFor(restored);
     if (rendererRef.current.grid !== grid) rendererRef.current = new BoardRenderer(grid);
+    // Before the dispatch, which already syncs the strip when the grid changes.
+    branding.forceNextRefresh();
     store.dispatch({ type: 'RESTORE_STATE', state: restored });
     flush.setForceFullRefresh();
-    branding.forceNextRefresh();
     resumeEngineIfItsTurn();
   });
 
