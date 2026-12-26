@@ -1,10 +1,13 @@
 /**
- * Two boards must keep the pictures they had, with only dark pixels around them:
+ * The small board keeps the picture it had, and the large one its squares and border, with only dark
+ * pixels around them (the pictures with a row or square chosen changed in 2.3.0: the frames now lie
+ * outside the squares they mark, and were re-recorded after looking at them):
  * - the small board looks exactly as in 2.1.4, when its images were 200x100 each. It is now drawn
  *   12px further right and down in the larger images it shares with the large board.
  * - the large board without markers fills the first 224 rows, as it did before the bottom image grew
  *   from 112 to 116 rows.
- * The hashes were recorded from the code before those changes: one per picture.
+ * The hashes were recorded from the code before those changes: one per picture. The small ones are
+ * unchanged since; the large ones were re-recorded for 2.3.0's bigger pieces (19x22), after looking at the pictures.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -101,45 +104,47 @@ describe('the small board is the 2.1.4 picture in the middle of the new one', ()
     ['start', false, 'd06afd5d04145253'],
     ['start, playing Black', true, '7731145a1c2f994e'],
     ['start, playing Black', false, '18068a4c52978c5a'],
-    ['middlegame from the top, knight move shown', true, '24a306a180b4654f'],
-    ['middlegame from the top, knight move shown', false, '153318c9c0775a01'],
-    ['endgame, rank band shown', true, 'e521873db5b5bc57'],
-    ['endgame, rank band shown', false, '94f5bcd247af37a1'],
-    ['promotion', true, 'f7c2618c269a9b0d'],
-    ['promotion', false, '7393cb38b21d13cd'],
+    ['middlegame from the top, knight move shown', true, '522bb1c3b588a7a3'],
+    ['middlegame from the top, knight move shown', false, '20f3dadc3a6a4d9d'],
+    ['endgame, rank band shown', true, '14a9153f0acdb74f'],
+    ['endgame, rank band shown', false, '07433ba94ce0f4dc'],
+    ['promotion', true, '7f6327025e967efc'],
+    ['promotion', false, '011e5e3740366d3e'],
   ])('%s, markers %s, as BMP and as PNG', async (name, showBoardMarkers, hash) => {
     const shown = await pictures('small', POSITIONS[name]({ boardSize: 'small', showBoardMarkers }));
     expect(shown).toEqual([{ hash, litAround: 0 }, { hash, litAround: 0 }]);
   });
 
   it.each<[keyof typeof ACADEMY, string]>([
-    ['coordinate drill, c6', 'da9c71cbd1303a9a'],
-    ['coordinate drill, h1', '9ab3588b4768304a'],
-    ['knight path', '48d0fb8471e22ecc'],
+    ['coordinate drill, c6', 'cf014ab667c9266c'],
+    ['coordinate drill, h1', 'ca3fe154bfabea6e'],
+    ['knight path', '643f010ebd92ad06'],
     ['puzzle or famous game', '2ad72b7fb33798aa'],
   ])('Academy: %s', async (name, hash) => {
     expect(await picture('small', ACADEMY[name](new BoardRenderer('small')))).toEqual({ hash, litAround: 0 });
   });
 });
 
-describe('the large board without markers is the recorded picture, with the rows below it blank', () => {
+describe('the large board without markers is the 2.3.0 picture (squares and border as recorded, bigger pieces), with the rows below it blank', () => {
   it.each<[keyof typeof POSITIONS, string]>([
-    ['start', 'de8a0688ae911003'],
-    ['start, playing Black', '41302c5fe8fee290'],
-    ['middlegame from the top, knight move shown', 'd59e4f67961ed446'],
-    ['endgame, rank band shown', 'd795e9b7200cb4fa'],
-    ['promotion', '3149b8e15a7ed3e5'],
+    ['start', '5ab5bb400e542b04'],
+    ['start, playing Black', 'a1e53ca364b1556f'],
+    ['middlegame from the top, knight move shown', 'f8db3b3c09f5860c'],
+    ['endgame, rank band shown', '15c5646d24100eb2'],
+    ['promotion', '11b31889dacc49a0'],
   ])('%s, as BMP and as PNG', async (name, hash) => {
     const shown = await pictures('largePlain', POSITIONS[name]({ boardSize: 'large', showBoardMarkers: false }));
     expect(shown).toEqual([{ hash, litAround: 0 }, { hash, litAround: 0 }]);
   });
 
-  it.each<[keyof typeof ACADEMY, string]>([
-    ['coordinate drill, c6', '75fadbe5e9cbb763'],
-    ['coordinate drill, h1', 'db80755ffc04c882'],
-    ['knight path', 'fd403e79d3c4850e'],
-    ['puzzle or famous game', 'ff76ab98defa1c4f'],
-  ])('Academy: %s', async (name, hash) => {
-    expect(await picture('largePlain', ACADEMY[name](new BoardRenderer('largePlain')))).toEqual({ hash, litAround: 0 });
+  it.each<[keyof typeof ACADEMY, string, number]>([
+    ['coordinate drill, c6', '0ccc92efae8202d6', 0],
+    // The cursor frame on h1 lies outside the square: its bottom rows (48 lit pixels) are in
+    // the rows below the recorded picture, where the large board has room for them.
+    ['coordinate drill, h1', 'ec8b0160d22877ba', 48],
+    ['knight path', 'cbcef70eb971d9c2', 0],
+    ['puzzle or famous game', '3e856bc391b1a430', 0],
+  ])('Academy: %s', async (name, hash, litAround) => {
+    expect(await picture('largePlain', ACADEMY[name](new BoardRenderer('largePlain')))).toEqual({ hash, litAround });
   });
 });

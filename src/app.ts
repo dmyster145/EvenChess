@@ -45,22 +45,21 @@ import { loadInitialAppState, setupTextOnlyStartup, upgradeToFullLayout, runStor
 import { BACKGROUND_STATE_KEY, buildBackgroundSnapshot, restoreFromBackgroundSnapshot } from './app/background-snapshot';
 
 /**
- * App exit affordance & the ER SDK defect (for reference).
+ * App exit affordance and the exit dialog (for reference).
  *
  * Exit is wired per ER's QA-guidelines "Chess" reference pattern: root (idle) double-tap opens the
  * settings menu, and the menu's tappable "Exit" item fires the system exit-confirmation dialog via
  * `shutDownPageContainer(1)` (reducer sets `pendingSystemExitDialog` → side-effects.ts calls
  * `bridge.requestSystemExit()`). Double-tap inside the menu just closes it.
  *
- * KNOWN ER SDK DEFECT (reported upstream): invoking `shutDownPageContainer(1)` from the SDK's JS
- * binding permanently destroys the `updateImageRawData` BLE channel for the native session — text
- * keeps working, every image send returns `sendFailed`, and it's not recoverable by rebuild, bridge
- * reinit, or WebView reload (the host keeps the BLE session across reload; a reload also triggers a
- * spurious sys=7 that exits the app). So after the user opens the dialog and taps "No" (sys=5), the
- * board freezes on its last frame until a full app restart. lifecycle.ts therefore does NOTHING to
- * the page during the dialog (keeps the retained frame). Routing exit through the deliberate "Exit"
- * tap (instead of any double-tap) keeps a stray gesture from tripping this. The firmware long-press
- * shows the same dialog WITHOUT the defect, so the bug is the SDK binding, not the dialog.
+ * History: earlier versions of the Even app and SDK lost the `updateImageRawData` channel for the
+ * native session after `shutDownPageContainer(1)`: text kept working, every image send returned
+ * `sendFailed`, and neither rebuild, bridge reinit nor WebView reload brought it back, so the board
+ * stayed frozen after "No" until a restart. Checked on real glasses on 2026-12-26 (Even app and
+ * SDK 0.0.16 of that date): the board keeps updating after Exit and then "No"; the image channel
+ * works. The page is still left alone while the dialog is up, because the host shows its own
+ * frame: lifecycle.ts does NOTHING to the page during the dialog. Routing exit through the
+ * deliberate "Exit" tap (instead of any double-tap) keeps a stray gesture from opening it.
  */
 
 export async function initApp(theme: ThemeController): Promise<void> {
@@ -206,7 +205,7 @@ export async function initApp(theme: ThemeController): Promise<void> {
       // the menu's tappable "Exit" item fires the system dialog. That tap sets pendingSystemExitDialog
       // in the reducer, which side-effects.ts turns into bridge.requestSystemExit() →
       // shutDownPageContainer(1). Double-tap INSIDE the menu just closes it (reducer handleDoubleTap
-      // 'menu'), so a stray double-tap can't trip the shutDownPageContainer image-channel defect.
+      // 'menu'), so a stray double-tap can't open the exit dialog.
       const currentPhase = store.getState().phase;
 
       // First user input upgrades the layout from text-only to full. Async, doesn't block the
@@ -305,9 +304,10 @@ export async function initApp(theme: ThemeController): Promise<void> {
     window.addEventListener('pagehide', () => voice.dispose());
   }
 
-  // Persistent-image-failure recovery — a safety net for genuine BLE wedges. It can't revive the
-  // image channel after the exit dialog's "No" (see lifecycle.ts onExitDialogCancelled); there the
-  // retry just fails again, harmlessly. The bridge fires this after consecutive non-success updateImageRawData results. Recovery: reset
+  // Persistent-image-failure recovery — a safety net for genuine BLE wedges. (Earlier versions
+  // lost the image channel after the exit dialog's "No" and this retry could not revive it; checked
+  // on 2026-12-26 the channel works there, see the exit note above.) The bridge fires this after
+  // consecutive non-success updateImageRawData results. Recovery: reset
   // the sender state and force-flush so the latest state is re-queued. We deliberately do NOT
   // rebuild the page here — a rebuild swaps the live image containers for empty placeholders, and
   // if the followup fills also fail the board goes blank (worse than frozen-but-visible).

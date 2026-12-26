@@ -806,7 +806,7 @@ function handleDoubleTap(state: GameState): GameState {
       // Double-tap in the settings menu backs out to the game (consistent with double-tap =
       // back-one-level everywhere else). App exit is the menu's tappable "Exit" item, NOT this
       // gesture — see handleMenuSelect 'exit'. Keeping double-tap as a safe close means a stray
-      // double-tap in the menu can't trip the shutDownPageContainer(1) image-channel defect.
+      // double-tap in the menu can't open the exit dialog by accident.
       return handleCloseMenu(state);
 
     case 'viewLog':

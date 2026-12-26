@@ -175,7 +175,7 @@ export function createSideEffects(deps: SideEffectsDeps): SideEffectsController 
 
     // viewLog: deliberately NOT rebuilding the page on enter/exit. The original design rebuilt
     // to widen the text container (220 → 368 px) so the move log had more breathing room, but
-    // every page rebuild has the same failure mode as the dialog-bug: the SDK swaps image
+    // every page rebuild has the failure mode the exit dialog once showed: the SDK swaps image
     // containers to empty placeholders, and if the followup updateImageRawData fills don't all
     // succeed the board goes blank instead of just being frozen on the previous frame. The
     // narrower menu-width text container still fits the move log (~18 chars / line at the G2

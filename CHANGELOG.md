@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0 — Unreleased
+
+### Changed
+
+- **Bigger pieces on the large board.** The pieces grow from 18 to 22 pixels high (and from
+  15 to 19 wide) on the large board, with Board Markers on or off, so they fill their squares
+  better. The small board keeps its pieces.
+- **The frames around a chosen row and piece sit outside the squares**, so they no longer cut
+  into what you are choosing. They cut into the squares and pieces around it instead; at the edge
+  of the picture, where there is no room outside, the part that doesn't fit goes inside.
+
 ## 2.2.0 — Unreleased
 
 ### Added

@@ -9,8 +9,8 @@
  *   - SYSTEM_EXIT      (sys=7) when the user taps "Yes" (confirmed exit — clean up).
  * So a FOREGROUND_EXIT right after an exit request means "cancelled, keep running" — NOT
  * "backgrounded". Treating it as a background (suspend timers, recovery churn) is what froze the
- * board after "No". The bridge arms `exitDialogPending` synchronously in requestSystemExit(); we
- * branch on it here.
+ * board after "No" (in earlier versions; see the exit note in app.ts). The bridge arms
+ * `exitDialogPending` synchronously in requestSystemExit(); we branch on it here.
  *
  * Outside the exit-dialog window the events have normal meaning (sys=4 resume, sys=5 background).
  *
@@ -20,7 +20,7 @@
  * Browser visibilitychange/pagehide/pageshow are deliberately NOT used: the SDK's sys events
  * (4/5/6/7) are the authoritative foreground/background/exit signal on G2. The browser events fire
  * at unpredictable times in iOS WKWebView, and racing them against this state machine caused the
- * exit-dialog freeze.
+ * exit-dialog freeze (in earlier versions).
  */
 
 import type { Store } from '../state/store';
@@ -149,23 +149,23 @@ export function createLifecycle(deps: LifecycleDeps): LifecycleController {
 
   /** sys=4 while exit dialog pending: the dialog appeared. Leave the page ALONE (see note above). */
   function onExitDialogShown(): void {
-    debugLog('exit-dialog shown (sys=4) — leaving page untouched (board retained by firmware)', {}, 'LCY');
+    debugLog('exit-dialog shown (sys=4) — leaving page untouched (host shows its own frame)', {}, 'LCY');
   }
 
   /**
    * sys=5 while exit dialog pending: user tapped "No". Keep running, and do NOTHING to the page or
    * images — the firmware retains the last board frame (mirrors the working long-press exit).
    *
-   * The image channel is dead here (shutDownPageContainer(1) tore it down for the native session)
-   * so the board can't update until a real app restart. We deliberately DON'T try to recover it:
-   *   - rebuild/reinit re-decompose the board (empty containers + failing refills),
-   *   - a WebView reload does NOT get a fresh channel (the native session keeps the dead one) AND
-   *     was observed to trigger a spurious sys=7 that exits the app — strictly worse.
+   * Earlier versions lost the image channel here (shutDownPageContainer(1) tore it down for the
+   * native session); checked on real glasses on 2026-12-26 it works, and the board keeps updating.
+   * The page is still left alone while the dialog is up, because the host shows its own frame, and
+   * we don't rebuild, reinit or reload it afterwards: a rebuild re-decomposes the board (empty
+   * containers + refills), and a WebView reload triggered a spurious sys=7 that exits the app.
    * So we just clear the flag and schedule a gentle, diff-gated flush (unchanged board → no image
    * sends), leaving the retained frame visible. See the exit-affordance note in app.ts for context.
    */
   function onExitDialogCancelled(): void {
-    debugLog('exit-dialog cancelled (sys=5) — app stays alive, page left intact (board frozen, channel dead)', {}, 'LCY');
+    debugLog('exit-dialog cancelled (sys=5) — app stays alive, page left intact (flush scheduled)', {}, 'LCY');
     deps.bridge.clearExitDialog();
     deps.flush.schedule();
     deps.branding.schedule();

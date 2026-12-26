@@ -78,8 +78,10 @@ Read the comments in these files before changing them.
   the visible menu text.
 - **Exit dialog** (`src/app.ts` and `src/app/lifecycle.ts` headers): the menu's Exit calls
   `shutDownPageContainer(1)`. While the dialog is up, sys event meanings are inverted
-  (sys=5 means "No", not background) and the app must not touch the page. After "No" the
-  board stays frozen until restart: a known SDK defect with no software fix.
+  (sys=5 means "No", not background) and the app must not touch the page: the host shows its own
+  frame. Earlier versions lost the image channel after "No" (the board froze until restart);
+  checked on real glasses on 2026-12-26 (Even app and SDK 0.0.16 of that date), the board keeps
+  updating after Exit and then "No".
 
 ## Before committing
 

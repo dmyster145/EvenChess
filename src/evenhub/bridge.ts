@@ -390,8 +390,9 @@ export class EvenHubBridge {
         const ms = Math.round(nowMs() - sendStartMs);
 
         // The SDK reports failures via the result enum, not Promise rejection. After the
-        // exit-dialog cancel on iOS, every call resolves in 2–30ms with `sendFailed`. Treat
-        // anything other than `success` as a real failure.
+        // exit-dialog cancel on iOS in earlier versions, every call resolved in 2–30ms with
+        // `sendFailed` (checked on 2026-12-26: it works now). Treat anything other than `success`
+        // as a real failure.
         if (ImageRawDataUpdateResult.isSuccess(result)) {
           this.consecutiveImageSendFailures = 0;
           debugLog('image send ok', { containerID, ms, bytes: desc.bytes, type: desc.type, fmt: desc.fmt }, 'BRG');

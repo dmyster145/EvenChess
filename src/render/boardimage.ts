@@ -17,7 +17,7 @@ import {
   IMAGE_TOP_HEIGHT,
   IMAGE_BOTTOM_HEIGHT,
 } from './composer';
-import { PIECE_SILHOUETTES, PIECE_SIZE } from './pieces';
+import { SMALL_PIECE_SHAPES, BIG_PIECE_SHAPES, type PieceShape } from './pieces';
 import {
   BMP_HEADER_SIZE,
   getBmpRowStride,
@@ -51,9 +51,12 @@ interface GridLayout {
   borderR: number;
   borderT: number;
   borderB: number;
+  /** The piece shapes this grid draws: 19x19 on the small board, 19x22 on the large ones. */
+  shapes: Record<string, PieceShape>;
   /**
-   * Where a piece's 19px box starts in its square. The silhouettes fill at most columns 1–15 and
-   * rows 0–17 of the box, so centering them takes more than centering the box.
+   * Where a piece's box (the shape's width x height) starts in its square. The 19x19 silhouettes
+   * fill at most columns 1–15 and rows 0–17 of their box, so centering them takes more than
+   * centering the box; the 19x22 ones fill their box, so theirs is centred as it is.
    */
   pieceX: number;
   pieceY: number;
@@ -62,14 +65,14 @@ interface GridLayout {
 }
 
 function makeLayout(
-  { cell, gridX, pieceX, pieceY, labels }: Pick<GridLayout, 'cell' | 'gridX' | 'pieceX' | 'pieceY' | 'labels'>,
+  { cell, gridX, shapes, pieceX, pieceY, labels }: Pick<GridLayout, 'cell' | 'gridX' | 'shapes' | 'pieceX' | 'pieceY' | 'labels'>,
 ): GridLayout {
   const gridY = SPLIT_Y - 4 * cell;
   const size = cell * 8;
   // The border runs just outside the squares, or over their outermost pixels if they fill the width.
   const outside = size < BUF_W ? 1 : 0;
   return {
-    cell, gridX, gridY, pieceX, pieceY, labels,
+    cell, gridX, gridY, shapes, pieceX, pieceY, labels,
     borderL: gridX - outside,
     borderR: gridX + size - 1 + outside,
     borderT: gridY - outside,
@@ -79,19 +82,36 @@ function makeLayout(
 
 const LAYOUTS: Record<BoardGrid, GridLayout> = {
   // Squares from (23, 28) to (190, 195)
-  small: makeLayout({ cell: 21, gridX: 23, pieceX: 1, pieceY: 1, labels: { x: 12, y: 202 } }),
+  small: makeLayout({ cell: 21, gridX: 23, shapes: SMALL_PIECE_SHAPES, pieceX: 1, pieceY: 1, labels: { x: 12, y: 202 } }),
   // Squares from (14, 8) to (221, 215)
-  largeMarked: makeLayout({ cell: 26, gridX: 14, pieceX: 4, pieceY: 4, labels: { x: 1, y: 220 } }),
+  largeMarked: makeLayout({ cell: 26, gridX: 14, shapes: BIG_PIECE_SHAPES, pieceX: 3, pieceY: 2, labels: { x: 1, y: 220 } }),
   // Squares from (0, 0) to (223, 223); the border is drawn over their outermost pixels
-  largePlain: makeLayout({ cell: 28, gridX: 0, pieceX: 5, pieceY: 5, labels: null }),
+  largePlain: makeLayout({ cell: 28, gridX: 0, shapes: BIG_PIECE_SHAPES, pieceX: 4, pieceY: 3, labels: null }),
 };
 
 function hlKey(file: number, rank: number, style: string): string {
   return `${file},${rank},${style}`;
 }
 
-function rankToHalf(rank: number, g: GridLayout): 'top' | 'bottom' {
-  return (g.gridY + rank * g.cell + g.cell) <= SPLIT_Y ? 'top' : 'bottom';
+/** Width of the frames drawn around a chosen row or square. */
+const FRAME = 3;
+
+/**
+ * The image rows (inclusive) a highlight really changes. The row band and the selected frame are
+ * drawn outside their squares, so they reach FRAME rows above and below them, and can lie in the
+ * other image than their square, or in both.
+ */
+function highlightRows(rank: number, style: Highlight['style'], g: GridLayout): [number, number] {
+  const reach = style === 'destination' ? 0 : FRAME;
+  return [Math.max(0, g.gridY + rank * g.cell - reach), Math.min(BUF_H - 1, g.gridY + rank * g.cell + g.cell - 1 + reach)];
+}
+
+function touchesTop(rank: number, style: Highlight['style'], g: GridLayout): boolean {
+  return highlightRows(rank, style, g)[0] < SPLIT_Y;
+}
+
+function touchesBottom(rank: number, style: Highlight['style'], g: GridLayout): boolean {
+  return highlightRows(rank, style, g)[1] >= SPLIT_Y;
 }
 
 const BMP_ROW_STRIDE = getBmpRowStride(IMAGE_WIDTH);
@@ -130,9 +150,9 @@ function getHighlightDirtyHalves(
   const allKeys = new Set([...prevKeys, ...currentKeys]);
   for (const key of allKeys) {
     if (prevKeys.has(key) !== currentKeys.has(key)) {
-      const rank = parseInt(key.split(',')[1]!, 10);
-      if (rankToHalf(rank, g) === 'top') topDirty = true;
-      else bottomDirty = true;
+      const [, rank, style] = key.split(',');
+      if (touchesTop(parseInt(rank!, 10), style as Highlight['style'], g)) topDirty = true;
+      if (touchesBottom(parseInt(rank!, 10), style as Highlight['style'], g)) bottomDirty = true;
     }
   }
   return { topDirty, bottomDirty };
@@ -153,16 +173,18 @@ function refreshDirtyHalvesFromBase(
   bottomDirty: boolean,
   g: GridLayout,
 ): void {
+  // A highlight is drawn only into the half being refreshed (clipped to its rows): the other half
+  // keeps its pixels. What the clip leaves is the whole truth, whichever highlights reach into it.
   if (topDirty) {
     workPixels.subarray(0, TOP_PIXELS).set(basePixels.subarray(0, TOP_PIXELS));
     for (const hl of highlights) {
-      if (rankToHalf(hl.rank, g) === 'top') highlightCell(workPixels, hl.file, hl.rank, hl.style, g);
+      highlightCell(workPixels, hl.file, hl.rank, hl.style, g, 0, SPLIT_Y);
     }
   }
   if (bottomDirty) {
     workPixels.subarray(TOP_PIXELS).set(basePixels.subarray(TOP_PIXELS));
     for (const hl of highlights) {
-      if (rankToHalf(hl.rank, g) === 'bottom') highlightCell(workPixels, hl.file, hl.rank, hl.style, g);
+      highlightCell(workPixels, hl.file, hl.rank, hl.style, g, SPLIT_Y, BUF_H);
     }
   }
 }
@@ -613,57 +635,126 @@ function fillCellLightDots(pixels: Uint8Array, file: number, rank: number, g: Gr
   }
 }
 
+/** Rows highlightCell may draw in: set by every call from its yMin/yMax (see refreshDirtyHalvesFromBase). */
+let clipYMin = 0;
+let clipYMax = BUF_H;
+
+function setHighlightPixel(pixels: Uint8Array, x: number, y: number, value: number): void {
+  if (y >= clipYMin && y < clipYMax) setPixel(pixels, x, y, value);
+}
+
+/**
+ * The FRAME positions of one side of a frame, outermost first, each as [position, thickness index
+ * with 0 outermost]. `inner` is the square's own edge pixel and `step` -1 for the top/left side, 1
+ * for the bottom/right one. Positions outside the image (0..size-1) don't fit: they are replaced by
+ * pixels inside the square, from its edge inwards, so the frame is always FRAME wide.
+ */
+function sideLines(inner: number, step: -1 | 1, size: number, out: number[]): number {
+  let n = 0;
+  let misses = 0;
+  for (let d = FRAME; d >= 1; d--) {
+    const pos = inner + step * d;
+    if (pos >= 0 && pos < size) {
+      out[2 * n] = pos;
+      out[2 * n + 1] = FRAME - d;
+      n++;
+    } else {
+      misses++;
+    }
+  }
+  for (let j = 0; j < misses; j++) {
+    out[2 * n] = inner - step * j;
+    out[2 * n + 1] = FRAME - 1 - j;
+    n++;
+  }
+  return n;
+}
+
+// Scratch for sideLines: two sides at a time, so highlightCell allocates nothing.
+const SIDE_A: number[] = new Array(2 * FRAME).fill(0);
+const SIDE_B: number[] = new Array(2 * FRAME).fill(0);
+
+/**
+ * A FRAME-wide frame around the rectangle (x0, y0)-(x1, y1), outside it. `top`..`right` choose the
+ * sides to draw; the top and bottom rails reach around a corner whose side is drawn too. `striped`
+ * draws the diagonal pattern, else solid.
+ */
+function drawFrame(
+  pixels: Uint8Array,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  sides: { top: boolean; bottom: boolean; left: boolean; right: boolean },
+  striped: boolean,
+): void {
+  const xFrom = x0 - FRAME;
+  const yFrom = y0 - FRAME;
+  const railFrom = sides.left ? x0 - FRAME : x0;
+  const railTo = sides.right ? x1 + FRAME : x1;
+  if (sides.top || sides.bottom) {
+    const nTop = sideLines(y0, -1, BUF_H, SIDE_A);
+    const nBottom = sideLines(y1, 1, BUF_H, SIDE_B);
+    for (let x = railFrom; x <= railTo; x++) {
+      if (sides.top) {
+        for (let i = 0; i < nTop; i++) {
+          setHighlightPixel(pixels, x, SIDE_A[2 * i]!, striped ? ((x - xFrom + SIDE_A[2 * i + 1]!) % 4 < 2 ? 1 : 0) : 1);
+        }
+      }
+      if (sides.bottom) {
+        for (let i = 0; i < nBottom; i++) {
+          setHighlightPixel(pixels, x, SIDE_B[2 * i]!, striped ? ((x - xFrom + SIDE_B[2 * i + 1]!) % 4 < 2 ? 1 : 0) : 1);
+        }
+      }
+    }
+  }
+  if (sides.left || sides.right) {
+    const nLeft = sideLines(x0, -1, BUF_W, SIDE_A);
+    const nRight = sideLines(x1, 1, BUF_W, SIDE_B);
+    for (let y = y0 - FRAME; y <= y1 + FRAME; y++) {
+      if (sides.left) {
+        for (let i = 0; i < nLeft; i++) {
+          setHighlightPixel(pixels, SIDE_A[2 * i]!, y, striped ? ((y - yFrom + SIDE_A[2 * i + 1]!) % 4 < 2 ? 1 : 0) : 1);
+        }
+      }
+      if (sides.right) {
+        for (let i = 0; i < nRight; i++) {
+          setHighlightPixel(pixels, SIDE_B[2 * i]!, y, striped ? ((y - yFrom + SIDE_B[2 * i + 1]!) % 4 < 2 ? 1 : 0) : 1);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Draw one highlight. The row band and the selected frame lie OUTSIDE their squares (FRAME wide,
+ * over the neighbouring squares, pieces and border), so what is chosen stays untouched; only where
+ * the image ends does the part that doesn't fit go inside (see sideLines). `yMin`/`yMax` limit the
+ * rows drawn, for refreshing a single image half.
+ */
 function highlightCell(
   pixels: Uint8Array,
   file: number,
   rank: number,
-  style: 'selected' | 'destination' | 'rowBand',
+  style: Highlight['style'],
   g: GridLayout,
+  yMin = 0,
+  yMax = BUF_H,
 ): void {
+  clipYMin = yMin;
+  clipYMax = yMax;
   const x0 = cellX(file, g);
   const y0 = cellY(rank, g);
 
   if (style === 'rowBand') {
-    // Thick solid outline framing the whole rank: 3px top & bottom rails on every cell
-    // (cells abut → one continuous strip), plus 3px left/right end-caps only on the
-    // board-edge files so the row reads as a single bordered rectangle. No interior
-    // fill, so the piece silhouettes on the row stay clean.
-    const T = 3;
-    for (let dx = 0; dx < g.cell; dx++) {
-      for (let t = 0; t < T; t++) {
-        setPixel(pixels, x0 + dx, y0 + t, 1);
-        setPixel(pixels, x0 + dx, y0 + g.cell - 1 - t, 1);
-      }
-    }
-    if (file === 0 || file === 7) {
-      const ex = file === 0 ? 0 : g.cell - 1;
-      for (let dy = 0; dy < g.cell; dy++) {
-        for (let t = 0; t < T; t++) {
-          setPixel(pixels, x0 + (file === 0 ? ex + t : ex - t), y0 + dy, 1);
-        }
-      }
-    }
+    // Solid frame around the whole rank, drawn cell by cell: rails above and below every cell
+    // (cells abut → one continuous strip) and end caps on the board-edge files, with the rails of
+    // those files reaching around the corners.
+    drawFrame(pixels, x0, y0, x0 + g.cell - 1, y0 + g.cell - 1,
+      { top: true, bottom: true, left: file === 0, right: file === 7 }, false);
   } else if (style === 'selected') {
-    // Diagonal striped border (3px wide)
-    const borderWidth = 3;
-    for (let t = 0; t < borderWidth; t++) {
-      for (let dx = 0; dx < g.cell; dx++) {
-        const stripe = (dx + t) % 4 < 2 ? 1 : 0;
-        setPixel(pixels, x0 + dx, y0 + t, stripe);
-      }
-      for (let dx = 0; dx < g.cell; dx++) {
-        const stripe = (dx + t) % 4 < 2 ? 1 : 0;
-        setPixel(pixels, x0 + dx, y0 + g.cell - 1 - t, stripe);
-      }
-      for (let dy = 0; dy < g.cell; dy++) {
-        const stripe = (dy + t) % 4 < 2 ? 1 : 0;
-        setPixel(pixels, x0 + t, y0 + dy, stripe);
-      }
-      for (let dy = 0; dy < g.cell; dy++) {
-        const stripe = (dy + t) % 4 < 2 ? 1 : 0;
-        setPixel(pixels, x0 + g.cell - 1 - t, y0 + dy, stripe);
-      }
-    }
+    // Diagonal striped frame around the square.
+    drawFrame(pixels, x0, y0, x0 + g.cell - 1, y0 + g.cell - 1, { top: true, bottom: true, left: true, right: true }, true);
   } else {
     // Destination: outlined X centered in the cell. On white (light) squares: dark border + white X.
     const isLightSquare = (rank + file) % 2 === 0;
@@ -687,16 +778,16 @@ function highlightCell(
       for (let ox = oxMin; ox <= oxMax; ox++) {
         for (let oy = oyMin; oy <= oyMax; oy++) {
           if (ox >= -1 && ox <= 0) continue;
-          setPixel(pixels, x0 + pad + d1 + ox, y0 + pad + i + oy, outlineVal);
-          setPixel(pixels, x0 + pad + d2 + ox, y0 + pad + i + oy, outlineVal);
+          setHighlightPixel(pixels, x0 + pad + d1 + ox, y0 + pad + i + oy, outlineVal);
+          setHighlightPixel(pixels, x0 + pad + d2 + ox, y0 + pad + i + oy, outlineVal);
         }
       }
       for (let t = tMin; t <= tMax; t++) {
         for (let oy2 = 1; oy2 <= outlineSpread; oy2++) {
-          setPixel(pixels, x0 + pad + d1 + t, y0 + pad + i - oy2, outlineVal);
-          setPixel(pixels, x0 + pad + d1 + t, y0 + pad + i + oy2, outlineVal);
-          setPixel(pixels, x0 + pad + d2 + t, y0 + pad + i - oy2, outlineVal);
-          setPixel(pixels, x0 + pad + d2 + t, y0 + pad + i + oy2, outlineVal);
+          setHighlightPixel(pixels, x0 + pad + d1 + t, y0 + pad + i - oy2, outlineVal);
+          setHighlightPixel(pixels, x0 + pad + d1 + t, y0 + pad + i + oy2, outlineVal);
+          setHighlightPixel(pixels, x0 + pad + d2 + t, y0 + pad + i - oy2, outlineVal);
+          setHighlightPixel(pixels, x0 + pad + d2 + t, y0 + pad + i + oy2, outlineVal);
         }
       }
     }
@@ -706,8 +797,8 @@ function highlightCell(
       const d1 = i;
       const d2 = size - 1 - i;
       for (let t = -1; t <= 0; t++) {
-        setPixel(pixels, x0 + pad + d1 + t, y0 + pad + i, xVal);
-        setPixel(pixels, x0 + pad + d2 + t, y0 + pad + i, xVal);
+        setHighlightPixel(pixels, x0 + pad + d1 + t, y0 + pad + i, xVal);
+        setHighlightPixel(pixels, x0 + pad + d2 + t, y0 + pad + i, xVal);
       }
     }
   }
@@ -779,33 +870,33 @@ function drawChar(pixels: Uint8Array, x: number, y: number, ch: string): void {
   }
 }
 
-/** Check if a pixel is on an edge (adjacent to empty space). Used for white piece outlines. */
-/** True if the silhouette has a pixel at (row, col); false outside the PIECE_SIZE box. */
-function isSet(silhouette: number[], row: number, col: number): boolean {
-  if (row < 0 || row >= PIECE_SIZE || col < 0 || col >= PIECE_SIZE) return false;
-  const bits = silhouette[row];
-  return bits !== undefined && (bits & (1 << (PIECE_SIZE - 1 - col))) !== 0;
+/** True if the shape has a pixel at (row, col); false outside its width x height box. */
+function isSet(shape: PieceShape, row: number, col: number): boolean {
+  if (row < 0 || row >= shape.height || col < 0 || col >= shape.width) return false;
+  const bits = shape.rows[row];
+  return bits !== undefined && (bits & (1 << (shape.width - 1 - col))) !== 0;
 }
 
-function isEdgePixel(silhouette: number[], row: number, col: number): boolean {
-  return !isSet(silhouette, row - 1, col) || !isSet(silhouette, row + 1, col) ||
-    !isSet(silhouette, row, col - 1) || !isSet(silhouette, row, col + 1);
+/** Check if a pixel is on an edge (adjacent to empty space). Used for white piece outlines. */
+function isEdgePixel(shape: PieceShape, row: number, col: number): boolean {
+  return !isSet(shape, row - 1, col) || !isSet(shape, row + 1, col) ||
+    !isSet(shape, row, col - 1) || !isSet(shape, row, col + 1);
 }
 
 /**
  * Draw a one-pixel ring just outside the silhouette. With `diagonal` false only the 4 orthogonal
  * neighbours count (a thin ring without chunky corners); with it true all 8 do.
  */
-function drawRing(pixels: Uint8Array, x0: number, y0: number, silhouette: number[], value: number, diagonal: boolean): void {
-  for (let row = -1; row <= PIECE_SIZE; row++) {
-    for (let col = -1; col <= PIECE_SIZE; col++) {
-      if (isSet(silhouette, row, col)) continue;
+function drawRing(pixels: Uint8Array, x0: number, y0: number, shape: PieceShape, value: number, diagonal: boolean): void {
+  for (let row = -1; row <= shape.height; row++) {
+    for (let col = -1; col <= shape.width; col++) {
+      if (isSet(shape, row, col)) continue;
       let adjacent = false;
       for (let dr = -1; dr <= 1 && !adjacent; dr++) {
         for (let dc = -1; dc <= 1 && !adjacent; dc++) {
           if (dr === 0 && dc === 0) continue;
           if (!diagonal && dr !== 0 && dc !== 0) continue;
-          adjacent = isSet(silhouette, row + dr, col + dc);
+          adjacent = isSet(shape, row + dr, col + dc);
         }
       }
       if (adjacent) setPixel(pixels, x0 + col, y0 + row, value);
@@ -822,18 +913,18 @@ function drawPiece(
   g: GridLayout,
 ): void {
   const isDark = (rank + file) % 2 === 1;
-  const silhouette = PIECE_SILHOUETTES[type];
-  if (!silhouette) return;
+  const shape = g.shapes[type];
+  if (!shape) return;
 
   const x0 = cellX(file, g) + g.pieceX;
   const y0 = cellY(rank, g) + g.pieceY;
 
   if (color === 'b') {
     // Black pieces: a thin white ring for contrast on either square colour, then a black fill.
-    drawRing(pixels, x0, y0, silhouette, 1, false);
-    for (let row = 0; row < PIECE_SIZE; row++) {
-      for (let col = 0; col < PIECE_SIZE; col++) {
-        if (isSet(silhouette, row, col)) setPixel(pixels, x0 + col, y0 + row, 0);
+    drawRing(pixels, x0, y0, shape, 1, false);
+    for (let row = 0; row < shape.height; row++) {
+      for (let col = 0; col < shape.width; col++) {
+        if (isSet(shape, row, col)) setPixel(pixels, x0 + col, y0 + row, 0);
       }
     }
     return;
@@ -841,15 +932,15 @@ function drawPiece(
 
   // White pieces: contrasting outline + solid white interior.
   const outlineVal = isDark ? 1 : 0;
-  for (let row = 0; row < PIECE_SIZE; row++) {
-    for (let col = 0; col < PIECE_SIZE; col++) {
-      if (isSet(silhouette, row, col)) {
-        setPixel(pixels, x0 + col, y0 + row, isEdgePixel(silhouette, row, col) ? outlineVal : 1);
+  for (let row = 0; row < shape.height; row++) {
+    for (let col = 0; col < shape.width; col++) {
+      if (isSet(shape, row, col)) {
+        setPixel(pixels, x0 + col, y0 + row, isEdgePixel(shape, row, col) ? outlineVal : 1);
       }
     }
   }
   // On light squares add an outer outline ring so the dark border is thick without shrinking the piece.
-  if (!isDark) drawRing(pixels, x0, y0, silhouette, outlineVal, true);
+  if (!isDark) drawRing(pixels, x0, y0, shape, outlineVal, true);
 }
 
 function squareToCoords(square: string, playerColor: 'w' | 'b' = 'w'): { file: number; rank: number } {
